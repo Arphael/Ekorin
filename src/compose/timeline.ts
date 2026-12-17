@@ -1,0 +1,150 @@
+// composition/timeline.json (doc 02 §2, ekorin.timeline/1), with the approved changes of 2026-12-16:
+// a product scene replays its route's verified steps (fromStep = first filmed step; earlier steps are
+// applied before the scene starts) instead of loading a state snapshot.
+import type { Step, Steps } from '../cli/steps.ts';
+
+export type Ease = 'linear' | 'inOutCubic' | 'outQuint';
+export interface Timeline {
+  schema: string;
+  video: { width: number; height: number; fps: number; duration: number };
+  projection: { viewport: [number, number]; scale: number };
+  scenes: { id: string; kind: 'product'; start: number; end: number; route: string; fromStep: string }[];
+  tracks: {
+    camera: { id: string; t: number; x: number; y: number; zoom: number; ease: Ease }[];
+    cursor: { id: string; t: number; target?: string; offset?: [number, number]; click?: boolean; action?: string }[];
+    actions: { id: string; t: number; step: string }[];
+    captions: { id: string; start: number; end: number; text: string; style?: string; important?: boolean; evidence?: string }[];
+    audio: unknown[];
+  };
+}
+
+const SCHEMA = 'ekorin.timeline/1';
+const FORMATS: Record<string, [number, number]> = { '9:16': [1080, 1920], '16:9': [1920, 1080], '1:1': [1080, 1080], '4:5': [1080, 1350] };
+const FPS = [24, 25, 30, 50, 60];
+const EASES = ['linear', 'inOutCubic', 'outQuint'];
+const FIRST_ACTION = 1.5, GAP = 1.5, LEAD = 0.6, TAIL = 2;
+const CLICKS = new Set(['click', 'fill', 'check', 'select']);
+
+/** CSS selector for a steps.json target (testid=x or CSS). */
+export const selectorOf = (target: string) =>
+  target.startsWith('testid=') ? `[data-testid="${target.slice(7)}"]` : target;
+
+const round = (n: number) => Math.round(n * 1000) / 1000;
+const pad = (n: number) => String(n).padStart(2, '0');
+
+interface BriefLike { video?: { format?: unknown; resolution?: unknown; fps?: unknown; duration_s?: unknown } }
+
+/** Initial timeline for one route: a product scene, a static camera, the cursor on each action. */
+export function composeTimeline(route: string, steps: Steps, brief: BriefLike) {
+  const warnings: string[] = [];
+  const list = steps.steps;
+  if (list[0]?.do !== 'goto') throw new Error(`${route}: the first step must be a goto (the scene starts by loading the app)`);
+  if (list.length < 2) throw new Error(`${route}: no steps after the first goto`);
+
+  const v = brief.video ?? {};
+  const res = Array.isArray(v.resolution) && v.resolution.length === 2 ? v.resolution as [number, number]
+    : FORMATS[v.format as string] ?? FORMATS['9:16'];
+  const fps = FPS.includes(v.fps as number) ? v.fps as number : 30;
+
+  const actions: Timeline['tracks']['actions'] = [];
+  const cursor: Timeline['tracks']['cursor'] = [];
+  list.slice(1).filter((s) => s.do).forEach((s, i) => {
+    const t = round(FIRST_ACTION + i * GAP);
+    const id = `act-${pad(i + 1)}`;
+    actions.push({ id, t, step: `routes/${route}/steps.json#${s.id}` });
+    if (s.target && CLICKS.has(s.do!)) {
+      cursor.push({ id: `cur-${pad(cursor.length + 1)}`, t: round(t - LEAD), target: selectorOf(s.target) });
+      cursor.push({ id: `cur-${pad(cursor.length + 1)}`, t, click: true, action: id });
+    }
+  });
+  const needed = round((actions.at(-1)?.t ?? 0) + TAIL);
+  const duration = typeof v.duration_s === 'number' && v.duration_s > 0 ? v.duration_s : needed;
+  for (const a of actions) if (a.t >= duration) warnings.push(`${a.id} at ${a.t} s is past the duration (${duration} s)`);
+
+  const timeline: Timeline = {
+    schema: SCHEMA,
+    video: { width: res[0], height: res[1], fps, duration },
+    projection: { viewport: [Math.round(res[0] / 2), Math.round(res[1] / 2)], scale: 2 },
+    scenes: [{ id: 'sc-01', kind: 'product', start: 0, end: duration, route, fromStep: list[1].id }],
+    tracks: {
+      camera: [{ id: 'cam-01', t: 0, x: 0.5, y: 0.5, zoom: 1, ease: 'linear' }],
+      cursor, actions, captions: [], audio: [],
+    },
+  };
+  return { timeline, warnings };
+}
+
+// ---------- validation ----------
+
+const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
+const STEP_REF = /^routes\/([a-z0-9][a-z0-9-]*)\/steps\.json#(.+)$/;
+
+export function validateTimeline(tl: Timeline, routes: Record<string, Steps>): string[] {
+  const errors: string[] = [];
+  const err = (s: string) => errors.push(s);
+  if (tl.schema !== SCHEMA) err(`schema: expected ${SCHEMA}`);
+  const { width, height, fps, duration } = tl.video ?? {} as Timeline['video'];
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 240 || height < 240) err('video.width/height: integers of at least 240');
+  if (!FPS.includes(fps)) err(`video.fps: one of ${FPS.join(', ')}`);
+  if (!num(duration) || duration <= 0) err('video.duration: seconds above 0');
+  const vp = tl.projection?.viewport;
+  if (!Array.isArray(vp) || vp.length !== 2 || !vp.every((n) => Number.isInteger(n) && n > 0)) err('projection.viewport: [width, height]');
+  if (!num(tl.projection?.scale) || tl.projection.scale <= 0) err('projection.scale: a number above 0');
+
+  const ids = new Set<string>();
+  const all = [...tl.scenes, ...Object.values(tl.tracks).flat()] as { id?: string }[];
+  for (const x of all) { if (!x.id) err('an element has no id'); else if (ids.has(x.id)) err(`duplicate id ${x.id}`); else ids.add(x.id); }
+  const inRange = (t: unknown) => num(t) && (t as number) >= 0 && (t as number) <= duration;
+
+  let prevEnd = 0;
+  const sceneOf = (t: number) => tl.scenes.find((s) => t >= s.start && t < s.end);
+  for (const s of tl.scenes) {
+    if (s.kind !== 'product') err(`${s.id}: kind must be product (free scenes are not available yet)`);
+    if (!inRange(s.start) || !inRange(s.end) || s.end <= s.start || s.start < prevEnd) err(`${s.id}: start/end must be ordered, not overlap and stay within the duration`);
+    prevEnd = s.end;
+    const st = routes[s.route];
+    if (!st) { err(`${s.id}: route ${s.route} has no steps.json`); continue; }
+    const i = st.steps.findIndex((x) => x.id === s.fromStep);
+    if (st.steps[0]?.do !== 'goto') err(`${s.id}: the first step of ${s.route} must be a goto`);
+    if (i < 1) err(`${s.id}: fromStep ${s.fromStep} must be a step of ${s.route} after its first goto`);
+  }
+
+  for (const c of tl.tracks.camera) {
+    if (!inRange(c.t)) err(`${c.id}: t outside the video`);
+    if (!num(c.x) || c.x < 0 || c.x > 1) err(`${c.id}: x must be between 0 and 1`);
+    if (!num(c.y) || c.y < 0 || c.y > 1) err(`${c.id}: y must be between 0 and 1`);
+    if (!num(c.zoom) || c.zoom < 1) err(`${c.id}: zoom must be at least 1`);
+    if (!EASES.includes(c.ease)) err(`${c.id}: ease must be one of ${EASES.join(', ')}`);
+  }
+
+  const actionIds = new Set<string>();
+  let last: { scene: string; index: number } | null = null;
+  for (const a of [...tl.tracks.actions].sort((x, y) => x.t - y.t)) {
+    actionIds.add(a.id);
+    if (!num(a.t) || a.t < 0 || a.t >= duration) { err(`${a.id}: t must be inside the video`); continue; }
+    const m = a.step?.match(STEP_REF);
+    if (!m) { err(`${a.id}: step must look like routes/<route>/steps.json#<step id>`); continue; }
+    const st = routes[m[1]];
+    const index = st?.steps.findIndex((x) => x.id === m[2]) ?? -1;
+    const step: Step | undefined = st?.steps[index];
+    if (!step) { err(`${a.id}: ${a.step} is missing`); continue; }
+    if (!step.do) { err(`${a.id}: ${m[2]} is not a do step`); continue; }
+    const scene = sceneOf(a.t);
+    if (!scene || scene.route !== m[1]) { err(`${a.id}: no scene of ${m[1]} at ${a.t} s`); continue; }
+    if (index < st.steps.findIndex((x) => x.id === scene.fromStep)) err(`${a.id}: ${m[2]} comes before the scene starts (fromStep ${scene.fromStep})`);
+    if (last && last.scene === scene.id && index <= last.index) err(`${a.id}: actions must follow the step order of the route`);
+    last = { scene: scene.id, index };
+  }
+
+  for (const c of tl.tracks.cursor) {
+    if (!inRange(c.t)) err(`${c.id}: t outside the video`);
+    if (!c.target && !c.click) err(`${c.id}: needs a target or click`);
+    if (c.action && !actionIds.has(c.action)) err(`${c.id}: action ${c.action} does not exist`);
+  }
+  for (const c of tl.tracks.captions) {
+    if (!inRange(c.start) || !inRange(c.end) || c.end <= c.start) err(`${c.id}: start/end must be ordered and inside the video`);
+    if (typeof c.text !== 'string' || !c.text.trim()) err(`${c.id}: text is empty`);
+  }
+  if (tl.tracks.audio.length) err('audio: mixing is not available yet; leave the audio track empty');
+  return errors;
+}

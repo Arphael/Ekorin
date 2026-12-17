@@ -1,0 +1,22 @@
+{
+  "name": "ekorin",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Turn the verified frontend functionality of a web app into an editable ad.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "ekorin": "./bin/ekorin.mjs"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "ekorin": "node bin/ekorin.mjs",
+    "test": "node --test --test-concurrency=1 \"src/**/*.test.ts\" scripts/export-example.test.mjs"
+  },
+  "dependencies": {
+    "playwright": "1.66.0",
+    "yaml": "2.9.1"
+  }
+}

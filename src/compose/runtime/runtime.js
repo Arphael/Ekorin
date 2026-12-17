@@ -1,0 +1,377 @@
+// Composition runtime (doc 02, decisions of 2026-12-16). seek(t) brings the projection iframe to time t:
+// a product scene loads the app at its route's first goto, applies the steps before fromStep at once,
+// then applies each timeline action at its time. The camera, cursor and captions are pure functions of t
+// (the cursor is measured on the DOM at t). The app's API is answered by window.__ekorinSim.
+import { createSimulator } from '/__ekorin/simulator.js';
+
+const SETTLE_MS = 500, PRE_STEP_MS = 300, POLL_MS = 100, POLL_MAX = 100, MOVE_S = 0.5, PULSE_S = 0.4;
+
+const getJson = async (p) => {
+  const r = await fetch(p, { cache: 'no-store' });
+  if (!r.ok) throw new Error(`${p}: HTTP ${r.status}`);
+  return r.json();
+};
+
+const tl = await getJson('/__ekorin/composition/timeline.json');
+const { width: W, height: H } = tl.video;
+const [PW, PH] = tl.projection.viewport;
+const BASE = tl.projection.scale;
+
+const routes = {};
+for (const name of new Set(tl.scenes.map((s) => s.route))) {
+  const contract = await getJson(`/__ekorin/routes/${name}/api-contract.json`);
+  routes[name] = {
+    contract,
+    seed: await getJson(`/__ekorin/routes/${name}/${contract.seed}`),
+    steps: (await getJson(`/__ekorin/routes/${name}/steps.json`)).steps,
+  };
+}
+
+// ---------- stage ----------
+const stage = document.getElementById('stage');
+const proj = document.getElementById('proj');
+const frame = document.getElementById('projection');
+const cursorEl = document.getElementById('cursor');
+const captionsEl = document.getElementById('captions');
+stage.style.width = `${W}px`;
+stage.style.height = `${H}px`;
+stage.style.setProperty('--stage-short', `${Math.min(W, H)}px`);
+const CURSOR = Math.round(Math.min(W, H) * 0.035);
+cursorEl.setAttribute('width', String(CURSOR * 2));
+cursorEl.setAttribute('height', String(CURSOR * 2));
+cursorEl.innerHTML = `<circle id="pulse" cx="0" cy="0" r="0" fill="none" stroke="#fff" stroke-width="${CURSOR / 8}" opacity="0"/>`
+  + `<path d="M0 0 L0 ${CURSOR} L${CURSOR * 0.28} ${CURSOR * 0.75} L${CURSOR * 0.5} ${CURSOR * 1.2} L${CURSOR * 0.65} ${CURSOR * 1.13} L${CURSOR * 0.44} ${CURSOR * 0.68} L${CURSOR * 0.78} ${CURSOR * 0.68} Z"`
+  + ` fill="#111" stroke="#fff" stroke-width="${CURSOR / 14}" stroke-linejoin="round"/>`;
+const pulse = cursorEl.querySelector('#pulse');
+
+// ---------- pure functions of t ----------
+const EASE = {
+  linear: (p) => p,
+  inOutCubic: (p) => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2),
+  outQuint: (p) => 1 - Math.pow(1 - p, 5),
+};
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const camKf = [...tl.tracks.camera].sort((a, b) => a.t - b.t);
+
+function camera(t) {
+  if (!camKf.length) return { x: 0.5, y: 0.5, zoom: 1 };
+  if (t <= camKf[0].t) return camKf[0];
+  for (let i = 0; i < camKf.length - 1; i++) {
+    const a = camKf[i], b = camKf[i + 1];
+    if (t <= b.t) {
+      const p = (EASE[b.ease] ?? EASE.linear)((t - a.t) / (b.t - a.t));
+      return { x: a.x + (b.x - a.x) * p, y: a.y + (b.y - a.y) * p, zoom: a.zoom + (b.zoom - a.zoom) * p };
+    }
+  }
+  return camKf[camKf.length - 1];
+}
+
+// The iframe is sized viewport x scale and its <html> gets CSS zoom (doc 02 §5); the camera layer translates.
+function layout(t) {
+  const c = camera(t);
+  const s = BASE * c.zoom;
+  const w = PW * s, h = PH * s;
+  const tx = w <= W ? (W - w) / 2 : clamp(W / 2 - c.x * w, W - w, 0);
+  const ty = h <= H ? (H - h) / 2 : clamp(H / 2 - c.y * h, H - h, 0);
+  proj.style.transform = `translate(${tx}px, ${ty}px)`;
+  frame.style.width = `${w}px`;
+  frame.style.height = `${h}px`;
+  applyZoom(s);
+  return { s, tx, ty };
+}
+let currentZoom = BASE;
+function applyZoom(s) {
+  currentZoom = s;
+  const html = frame.contentDocument?.documentElement;
+  if (html) html.style.zoom = String(s);
+}
+
+// ---------- steps inside the projection ----------
+const selectorOf = (target) => (target.startsWith('testid=') ? `[data-testid="${target.slice(7)}"]` : target);
+const doc = () => frame.contentDocument;
+const win = () => frame.contentWindow;
+const find = (target) => doc().querySelector(selectorOf(target));
+
+function setValue(el, value, events) {
+  const desc = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value');
+  desc.set.call(el, value); // native setter, so React notices the change
+  for (const type of events) el.dispatchEvent(new (win().Event)(type, { bubbles: true }));
+}
+
+function applyDo(step) {
+  const el = step.target ? find(step.target) : null;
+  if (step.target && !el) throw new Error(`step ${step.id}: ${step.target} not found`);
+  switch (step.do) {
+    case 'click': el.click(); break;
+    case 'fill': el.focus(); setValue(el, step.value, ['input', 'change']); break;
+    case 'check': if (!el.checked) el.click(); break;
+    case 'select': setValue(el, step.value, ['input', 'change']); break;
+    default: throw new Error(`step ${step.id}: ${step.do} is applied by the runtime`);
+  }
+}
+
+function holds(step) {
+  const v = step.value ?? '';
+  const el = step.target ? find(step.target) : null;
+  switch (step.expect) {
+    case 'text': return !!el && el.innerText.trim() === v;
+    case 'contains': return !!el && el.innerText.includes(v);
+    case 'visible': return !!el && el.getClientRects().length > 0;
+    case 'count': return doc().querySelectorAll(selectorOf(step.target)).length === Number(v);
+    case 'url': return new RegExp(v).test(win().location.href);
+  }
+  return false;
+}
+
+// ---------- projection time ----------
+// ms: position on the scene's projection timeline (pre-steps first, then the scene). docOffset: ms at
+// which the current projection document loaded; its virtual clock reads ms - docOffset.
+let state = null;
+let docOffset = 0;
+
+async function advance(ms) {
+  state.ms = ms;
+  await win().__ek.advanceTo(ms - docOffset);
+}
+
+function loadDoc(url) {
+  return new Promise((resolve) => {
+    frame.addEventListener('load', resolve, { once: true });
+    if (url) win().location.replace(url);
+    else win().location.reload();
+  }).then(async () => {
+    if (!win().__ek) throw new Error('the projection page has no Ekorin clock (is it served through the Ekorin server?)');
+    applyZoom(currentZoom);
+    await win().__ek.loaded;
+    docOffset = state.ms;
+  });
+}
+
+const urlOf = (step) => new URL(step.value, location.origin).href;
+
+async function navigate(step) {
+  await loadDoc(step.do === 'goto' ? urlOf(step) : null);
+}
+
+async function enterScene(scene) {
+  const r = routes[scene.route];
+  window.__ekorinSim = createSimulator(r.contract, r.seed); // fresh API state for every replay
+  const from = r.steps.findIndex((s) => s.id === scene.fromStep);
+  state = { scene, ms: 0, applied: 0, base: 0 };
+  docOffset = 0;
+  await loadDoc(urlOf(r.steps[0]));
+  for (const step of r.steps.slice(1, from)) {
+    if (step.do === 'goto' || step.do === 'reload') await navigate(step);
+    else if (step.do) applyDo(step);
+    if (step.do) { await advance(state.ms + PRE_STEP_MS); continue; }
+    let n = 0;
+    while (!holds(step)) {
+      if (++n > POLL_MAX) throw new Error(`step ${step.id} (${step.expect}) did not hold before the scene`);
+      await advance(state.ms + POLL_MS);
+    }
+  }
+  await advance(state.ms + SETTLE_MS);
+  state.base = state.ms;
+}
+
+const stepById = (route, ref) => routes[route].steps.find((s) => `routes/${route}/steps.json#${s.id}` === ref);
+const sceneAt = (t) => tl.scenes.find((s) => t >= s.start && t < s.end) ?? tl.scenes[tl.scenes.length - 1];
+const actionsOf = (scene) => tl.tracks.actions.filter((a) => a.t >= scene.start && a.t < scene.end).sort((a, b) => a.t - b.t);
+
+// ---------- cursor and captions ----------
+const curKf = [...tl.tracks.cursor].sort((a, b) => a.t - b.t);
+
+function measure(selector, frameBox) {
+  const el = doc()?.querySelector(selector);
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  if (!r.width && !r.height) return null;
+  // Rect units depend on how the engine reports zoomed elements: scale them by the visible iframe width
+  // over the root's reported width, so the result is in stage pixels either way.
+  const k = frameBox.w / doc().documentElement.getBoundingClientRect().width;
+  return { x: frameBox.x + (r.left + r.width / 2) * k, y: frameBox.y + (r.top + r.height / 2) * k };
+}
+
+function drawCursor(t, frameBox) {
+  const targets = curKf.filter((k) => k.target);
+  const first = targets[0];
+  if (!first || t < first.t - MOVE_S) { cursorEl.style.visibility = 'hidden'; return; }
+  let prev = null, next = null;
+  for (const k of targets) { if (k.t <= t) prev = k; else { next = k; break; } }
+  const from = prev ? measure(prev.target, frameBox) : null;
+  const to = next ? measure(next.target, frameBox) : null;
+  let pos = from ?? to;
+  if (from && to && t > next.t - MOVE_S) pos = {
+    x: from.x + (to.x - from.x) * EASE.inOutCubic((t - (next.t - MOVE_S)) / MOVE_S),
+    y: from.y + (to.y - from.y) * EASE.inOutCubic((t - (next.t - MOVE_S)) / MOVE_S),
+  };
+  if (!pos) { cursorEl.style.visibility = 'hidden'; return; }
+  cursorEl.style.visibility = 'visible';
+  cursorEl.style.transform = `translate(${pos.x}px, ${pos.y}px)`;
+  const click = [...curKf].reverse().find((k) => k.click && k.t <= t && t - k.t < PULSE_S);
+  const p = click ? (t - click.t) / PULSE_S : 1;
+  pulse.setAttribute('r', String(CURSOR * (0.3 + p)));
+  pulse.setAttribute('opacity', String(click ? 1 - p : 0));
+}
+
+function drawCaptions(t) {
+  const active = tl.tracks.captions.filter((c) => t >= c.start && t < c.end);
+  const html = active.map((c) => `<div class="caption ${c.style ?? ''}" data-caption="${c.id}"></div>`).join('');
+  if (captionsEl.dataset.ids !== active.map((c) => c.id).join()) {
+    captionsEl.innerHTML = html;
+    for (const c of active) captionsEl.querySelector(`[data-caption="${c.id}"]`).textContent = c.text;
+    captionsEl.dataset.ids = active.map((c) => c.id).join();
+  }
+}
+
+// ---------- seek ----------
+async function seek(t) {
+  t = clamp(t, 0, tl.video.duration);
+  const scene = sceneAt(t);
+  const local = t - scene.start;
+  if (!state || state.scene !== scene || state.base + local * 1000 < state.ms) await enterScene(scene);
+  const actions = actionsOf(scene);
+  while (state.applied < actions.length && actions[state.applied].t - scene.start <= local) {
+    const a = actions[state.applied];
+    const at = state.base + (a.t - scene.start) * 1000;
+    if (at > state.ms) await advance(at);
+    const step = stepById(scene.route, a.step);
+    if (step.do === 'goto' || step.do === 'reload') await navigate(step);
+    else applyDo(step);
+    state.applied++;
+  }
+  const target = state.base + local * 1000;
+  if (target > state.ms) await advance(target);
+  const { s, tx, ty } = layout(t);
+  lastBox = { x: tx, y: ty, w: PW * s, s };
+  await win().__ek.ready();
+  drawCursor(t, lastBox);
+  drawCaptions(t);
+}
+
+// ---------- inspection for the automatic checks (doc 02 §7) ----------
+let lastBox = { x: 0, y: 0, w: PW * BASE, s: BASE };
+
+function describe(el, kind, id, toStage, scale) {
+  const r = el?.getBoundingClientRect();
+  if (!el || !r || (!r.width && !r.height)) return { kind, id, exists: false };
+  const cs = el.ownerDocument.defaultView.getComputedStyle(el);
+  const css = parseFloat(cs.fontSize);
+  const clips = el.clientWidth > 0 && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1);
+  return {
+    kind, id, exists: true, rect: toStage(r), fontPx: css * scale, cssFontPx: css,
+    bold: parseInt(cs.fontWeight, 10) >= 700, color: cs.color, overflow: clips,
+    text: (el.innerText ?? el.value ?? '').trim().slice(0, 80),
+  };
+}
+
+function inspect({ selectors = [], captions = [] }) {
+  const k = lastBox.w / doc().documentElement.getBoundingClientRect().width;
+  const fromFrame = (r) => ({ x: lastBox.x + r.left * k, y: lastBox.y + r.top * k, w: r.width * k, h: r.height * k });
+  const stageBox = stage.getBoundingClientRect();
+  const fromStage = (r) => ({ x: r.left - stageBox.left, y: r.top - stageBox.top, w: r.width, h: r.height });
+  return [
+    ...selectors.map((sel) => describe(doc().querySelector(sel), 'projection', sel, fromFrame, lastBox.s)),
+    ...captions.map((id) => describe(captionsEl.querySelector(`[data-caption="${id}"]`), 'caption', id, fromStage, 1)),
+  ];
+}
+
+// Text made transparent (layout unchanged) so a capture shows only what is behind it.
+const HIDE = '[data-ek-hide], [data-ek-hide] * { color: transparent !important; -webkit-text-fill-color: transparent !important; text-shadow: none !important; }';
+function textHidden(on, { selectors = [], captions = [] }) {
+  for (const d of [document, doc()]) {
+    if (!d.getElementById('ek-hide')) { const st = d.createElement('style'); st.id = 'ek-hide'; st.textContent = HIDE; d.head.append(st); }
+  }
+  const els = [...selectors.map((s) => doc().querySelector(s)), ...captions.map((id) => captionsEl.querySelector(`[data-caption="${id}"]`))];
+  for (const el of els) if (el) el.toggleAttribute('data-ek-hide', on);
+  cursorEl.style.display = on ? 'none' : '';
+}
+
+/** RGB samples (at most ~4000) of a PNG passed as base64. */
+async function samplePixels(b64) {
+  const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+  const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+  const canvas = new OffscreenCanvas(bmp.width, bmp.height);
+  const g = canvas.getContext('2d');
+  g.drawImage(bmp, 0, 0);
+  const { data } = g.getImageData(0, 0, bmp.width, bmp.height);
+  const step = Math.max(1, Math.floor(Math.sqrt((bmp.width * bmp.height) / 4000)));
+  const out = [];
+  for (let y = 0; y < bmp.height; y += step)
+    for (let x = 0; x < bmp.width; x += step) { const i = (y * bmp.width + x) * 4; out.push([data[i], data[i + 1], data[i + 2]]); }
+  return out;
+}
+
+// Seeks are serialized: a new one waits for the previous to finish.
+let queue = Promise.resolve();
+const serialSeek = (t) => (queue = queue.then(() => seek(t)));
+const init = serialSeek(0).then(() => document.fonts.ready);
+
+window.__ekc = {
+  init, seek: serialSeek, duration: tl.video.duration, fps: tl.video.fps,
+  failures: () => window.__ekorinSim?.failures ?? [],
+  inspect, textHidden, samplePixels,
+};
+
+// ---------- preview controls (?preview) ----------
+if (new URLSearchParams(location.search).has('preview')) {
+  const fit = () => {
+    const k = Math.min(innerWidth / W, (innerHeight - 52) / H);
+    stage.style.transform = `scale(${k})`;
+  };
+  fit();
+  addEventListener('resize', fit);
+  const bar = document.createElement('div');
+  bar.id = 'controls';
+  bar.innerHTML = '<button id="play">Play</button><input id="scrub" type="range" min="0" step="any"><span id="time"></span>' +
+    '<label><input id="safe-toggle" type="checkbox" checked> Safe zone <span id="safe-name"></span></label>';
+  document.body.append(bar);
+  const play = bar.querySelector('#play'), scrub = bar.querySelector('#scrub'), time = bar.querySelector('#time');
+  scrub.max = String(tl.video.duration);
+  let playing = false, t = 0;
+  const show = async (x) => { t = x; scrub.value = String(x); time.textContent = `${x.toFixed(2)} / ${tl.video.duration} s`; await serialSeek(x); };
+  scrub.addEventListener('input', () => { playing = false; play.textContent = 'Play'; show(Number(scrub.value)); });
+  play.addEventListener('click', async () => {
+    playing = !playing;
+    play.textContent = playing ? 'Pause' : 'Play';
+    if (t >= tl.video.duration) t = 0;
+    let wall = performance.now(), start = t;
+    while (playing && t < tl.video.duration) {
+      await show(Math.min(tl.video.duration, start + (performance.now() - wall) / 1000));
+      await new Promise((r) => requestAnimationFrame(r));
+    }
+    playing = false; play.textContent = 'Play';
+  });
+  init.then(() => show(0));
+
+  // Safe zone overlay: preview only, never in a render (doc 02 §7). Same area as ekorin check.
+  fetch('/__ekorin/safe-area.json').then((r) => (r.ok ? r.json() : null)).then((a) => {
+    if (!a) return;
+    // One canvas shades everything outside the safe shape, so overlapping cut-outs darken once.
+    const box = document.createElement('div');
+    box.id = 'safe-zone';
+    const shade = document.createElement('canvas');
+    shade.width = W; shade.height = H;
+    const g = shade.getContext('2d');
+    g.fillRect(0, 0, W, H);
+    g.clearRect(a.left, a.top, a.right - a.left, a.bottom - a.top);
+    for (const x of a.exclude) g.fillRect(x.x0, x.y0, x.x1 - x.x0, x.y1 - x.y0);
+    box.append(shade);
+    // Dashed outlines: the box and each cut-out clipped to it.
+    const line = (x0, y0, x1, y1) => {
+      const d = document.createElement('div');
+      d.className = 'safe-line';
+      Object.assign(d.style, { left: `${x0}px`, top: `${y0}px`, width: `${x1 - x0}px`, height: `${y1 - y0}px` });
+      box.append(d);
+    };
+    line(a.left, a.top, a.right, a.bottom);
+    for (const x of a.exclude) {
+      const x0 = Math.max(x.x0, a.left), y0 = Math.max(x.y0, a.top), x1 = Math.min(x.x1, a.right), y1 = Math.min(x.y1, a.bottom);
+      if (x1 > x0 && y1 > y0) line(x0, y0, x1, y1);
+    }
+    stage.append(box);
+    bar.querySelector('#safe-name').textContent = `(${a.preset})`;
+    bar.querySelector('#safe-name').title = a.sources.join('\n');
+    bar.querySelector('#safe-toggle').addEventListener('change', (e) => { box.hidden = !e.target.checked; });
+  });
+}

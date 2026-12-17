@@ -1,0 +1,18 @@
+/* Composition stage (doc 02 §1). Brand caption styles go in the workspace's composition/styles.css. */
+html, body { margin: 0; overflow: hidden; background: #0d1117; }
+#stage { position: relative; overflow: hidden; background: #0d1117; transform-origin: 0 0; }
+#proj { position: absolute; left: 0; top: 0; }
+#proj iframe { display: block; border: 0; background: #fff; }
+#cursor { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
+#captions { position: absolute; inset: 0; pointer-events: none; }
+.caption { position: absolute; left: 6%; right: 6%; bottom: 24%; padding: 0.6em 0.9em; border-radius: 0.5em;
+  font: 600 calc(var(--stage-short) * 0.045) / 1.25 system-ui, sans-serif; color: var(--caption-text, #fff);
+  background: var(--caption-bg, rgba(13, 17, 23, 0.86)); text-align: center; }
+.caption.top { top: 16%; bottom: auto; }
+#controls { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 12px; align-items: center;
+  padding: 10px 16px; background: rgba(13, 17, 23, 0.92); color: #e6edf3; font: 14px system-ui, sans-serif; }
+#controls input[type=range] { flex: 1; }
+#safe-zone { position: absolute; inset: 0; z-index: 10; pointer-events: none; }
+#safe-zone[hidden] { display: none; }
+#safe-zone canvas { position: absolute; inset: 0; opacity: 0.35; }
+.safe-line { position: absolute; outline: 3px dashed rgba(255, 196, 0, 0.9); outline-offset: -1.5px; }

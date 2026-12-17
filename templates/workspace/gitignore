@@ -1,0 +1,7 @@
+# Recreated from the commit in target/.ekorin-source.json
+target/
+film/previews/
+projection/node_modules/
+projection/dist/
+# Cut MP4s live in film/vNNN/ and stay out of history
+film/**/*.mp4
