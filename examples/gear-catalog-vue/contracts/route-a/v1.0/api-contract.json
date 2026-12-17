@@ -1,0 +1,103 @@
+{
+  "format": "ekorin.api-contract/1",
+  "source": "manual",
+  "sourceCommit": null,
+  "approved": false,
+  "approvedHash": null,
+  "baseUrl": "/api",
+  "seed": "seed.json",
+  "endpoints": [
+    {
+      "id": "list-categories",
+      "method": "GET",
+      "path": "/categories",
+      "effect": {
+        "kind": "list",
+        "collection": "categories"
+      }
+    },
+    {
+      "id": "search-gear",
+      "method": "GET",
+      "path": "/gear",
+      "effect": {
+        "kind": "list",
+        "collection": "gear",
+        "filter": [
+          {
+            "param": "q",
+            "op": "contains",
+            "fields": [
+              "name"
+            ]
+          },
+          {
+            "param": "category",
+            "op": "in",
+            "field": "category",
+            "split": ","
+          },
+          {
+            "param": "maxPrice",
+            "op": "lte",
+            "field": "pricePerDay",
+            "type": "number"
+          },
+          {
+            "param": "available",
+            "op": "eq",
+            "field": "available",
+            "type": "boolean"
+          }
+        ]
+      }
+    },
+    {
+      "id": "get-gear",
+      "method": "GET",
+      "path": "/gear/:id",
+      "effect": {
+        "kind": "get",
+        "collection": "gear"
+      }
+    },
+    {
+      "id": "get-selection",
+      "method": "GET",
+      "path": "/selections/:id",
+      "effect": {
+        "kind": "get",
+        "collection": "selections"
+      }
+    },
+    {
+      "id": "save-selection",
+      "method": "POST",
+      "path": "/selections",
+      "effect": {
+        "kind": "create",
+        "collection": "selections",
+        "idTemplate": "sel-{n}",
+        "idStart": 101
+      },
+      "request": {
+        "example": {
+          "name": "Studio shoot",
+          "lines": [
+            {
+              "gearId": "g-007",
+              "quantity": 2
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 201,
+        "body": "{ id }",
+        "example": {
+          "id": "sel-101"
+        }
+      }
+    }
+  ]
+}

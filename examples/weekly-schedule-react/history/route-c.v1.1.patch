@@ -1,0 +1,113 @@
+diff --git a/README.md b/README.md
+index 4dd3972..be07d86 100644
+--- a/README.md
++++ b/README.md
+@@ -37,6 +37,10 @@ Clash detection lives in `src/conflicts.ts` (pure). The API imports the same fil
+ 
+ Open the saved schedule `/schedules/s-1187`, press "Edit schedule", move a group (a clash appears), press "Undo" and save again (`PUT /api/schedules/s-1187`).
+ 
++## Version 1.1 (route C)
++
++The editor adds "Redo" next to "Undo".
++
+ ## API
+ 
+ | Method | Path |
+diff --git a/e2e/route-c.spec.ts b/e2e/route-c.spec.ts
+index 98f7d5d..5b2e190 100644
+--- a/e2e/route-c.spec.ts
++++ b/e2e/route-c.spec.ts
+@@ -22,6 +22,14 @@ test('route C: edit a saved schedule, undo the clash and save', async ({ page })
+   await expect(page.getByTestId('conflict-banner')).toHaveCount(0);
+   await expect(page.getByTestId('undo')).toBeDisabled();
+ 
++  // v1.1: Redo brings the clash back, Undo removes it again
++  await page.getByTestId('redo').click();
++  await expect(page.getByTestId('group-PHY-110-B')).toBeChecked();
++  await expect(page.getByTestId('conflict-banner')).toBeVisible();
++  await expect(page.getByTestId('redo')).toBeDisabled();
++  await page.getByTestId('undo').click();
++  await expect(page.getByTestId('conflict-banner')).toHaveCount(0);
++
+   // Swap DES-120 to group B and save
+   await page.getByTestId('group-DES-120-B').check();
+   await page.getByTestId('next').click();
+diff --git a/src/state.tsx b/src/state.tsx
+index 3bdd4c8..6f5ca0a 100644
+--- a/src/state.tsx
++++ b/src/state.tsx
+@@ -22,6 +22,8 @@ interface Wizard {
+   loadForEdit: (schedule: Schedule, student: Student) => void;
+   canUndo: boolean;
+   undo: () => void;
++  canRedo: boolean;
++  redo: () => void;
+ }
+ 
+ const EMPTY_STUDENT: Student = { id: '', name: '', program: '', email: '' };
+@@ -35,9 +37,10 @@ export function WizardProvider({ children }: { children: ReactNode }) {
+   // Route C: editing a saved schedule, with an undo history of earlier choices.
+   const [editingId, setEditingId] = useState<string | null>(null);
+   const [history, setHistory] = useState<Choice[][]>([]);
++  const [future, setFuture] = useState<Choice[][]>([]); // v1.1: Redo
+ 
+   useEffect(() => { getSubjects().then(setSubjects, () => setLoadError(true)); }, []);
+-  const reset = useCallback(() => { setChoices([]); setStudent(EMPTY_STUDENT); setEditingId(null); setHistory([]); }, []);
++  const reset = useCallback(() => { setChoices([]); setStudent(EMPTY_STUDENT); setEditingId(null); setHistory([]); setFuture([]); }, []);
+ 
+   const value = useMemo<Wizard>(() => {
+     const conflicts = findConflicts(subjects, choices);
+@@ -45,7 +48,7 @@ export function WizardProvider({ children }: { children: ReactNode }) {
+       ? 'Resolve the clash to continue.'
+       : choices.length < MIN_SUBJECTS ? `Choose at least ${MIN_SUBJECTS} subjects to continue.` : '';
+     // Every edit records the previous choices for Undo (computed outside state updaters, which may run twice).
+-    const change = (next: (cs: Choice[]) => Choice[]) => { setHistory([...history, choices]); setChoices(next(choices)); };
++    const change = (next: (cs: Choice[]) => Choice[]) => { setHistory([...history, choices]); setFuture([]); setChoices(next(choices)); };
+     return {
+       subjects, loadError, choices, conflicts, totalCredits: credits(subjects, choices),
+       canContinue: !blockedReason, blockedReason,
+@@ -57,11 +60,13 @@ export function WizardProvider({ children }: { children: ReactNode }) {
+       student, setStudent,
+       reset,
+       editingId,
+-      loadForEdit: (schedule, s) => { setChoices(schedule.choices); setStudent(s); setEditingId(schedule.id); setHistory([]); },
++      loadForEdit: (schedule, s) => { setChoices(schedule.choices); setStudent(s); setEditingId(schedule.id); setHistory([]); setFuture([]); },
+       canUndo: history.length > 0,
+-      undo: () => { setChoices(history[history.length - 1]); setHistory(history.slice(0, -1)); },
++      undo: () => { setFuture([choices, ...future]); setChoices(history[history.length - 1]); setHistory(history.slice(0, -1)); },
++      canRedo: future.length > 0,
++      redo: () => { setHistory([...history, choices]); setChoices(future[0]); setFuture(future.slice(1)); },
+     };
+-  }, [subjects, loadError, choices, student, reset, editingId, history]);
++  }, [subjects, loadError, choices, student, reset, editingId, history, future]);
+ 
+   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+ }
+diff --git a/src/style.css b/src/style.css
+index db4bcd5..d9f4703 100644
+--- a/src/style.css
++++ b/src/style.css
+@@ -35,6 +35,7 @@ h1 { margin: 0; font-size: 28px; }
+ .banner strong { display: block; font-size: 15px; margin-bottom: 4px; }
+ .banner p { margin: 0; font-size: 17px; font-weight: 600; color: #7f1d1d; }
+ 
++.edit-actions { display: flex; gap: 8px; }
+ .editing { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 14px; border-radius: var(--radius); background: #eff6ff; border: 1px solid #bfdbfe; font-weight: 600; color: #1e3a8a; }
+ .secondary { background: var(--card); border: 1px solid var(--accent); color: var(--accent); border-radius: 10px; padding: 9px 18px; font-weight: 600; }
+ .secondary:disabled { border-color: var(--line); color: var(--muted); }
+diff --git a/src/views/BuildView.tsx b/src/views/BuildView.tsx
+index c61588c..3b2a0f3 100644
+--- a/src/views/BuildView.tsx
++++ b/src/views/BuildView.tsx
+@@ -16,7 +16,10 @@ export function BuildView() {
+       {w.editingId && (
+         <div className="editing" data-testid="editing">
+           <span>Editing schedule {w.editingId}</span>
+-          <button type="button" className="secondary" disabled={!w.canUndo} onClick={w.undo} data-testid="undo">Undo</button>
++          <span className="edit-actions">
++            <button type="button" className="secondary" disabled={!w.canUndo} onClick={w.undo} data-testid="undo">Undo</button>
++            <button type="button" className="secondary" disabled={!w.canRedo} onClick={w.redo} data-testid="redo">Redo</button>
++          </span>
+         </div>
+       )}
+       <p className="counter" data-testid="credit-counter">{n} {n === 1 ? 'subject' : 'subjects'} · {w.totalCredits} credits</p>

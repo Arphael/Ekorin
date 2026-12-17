@@ -1,0 +1,212 @@
+diff --git a/README.md b/README.md
+index ab26a1e..4dd3972 100644
+--- a/README.md
++++ b/README.md
+@@ -33,6 +33,10 @@ npm run build    # type check + production build
+ 
+ Clash detection lives in `src/conflicts.ts` (pure). The API imports the same file, so `PUT /api/schedules/:id` returns 409 for clashing groups.
+ 
++## Route C: edit
++
++Open the saved schedule `/schedules/s-1187`, press "Edit schedule", move a group (a clash appears), press "Undo" and save again (`PUT /api/schedules/s-1187`).
++
+ ## API
+ 
+ | Method | Path |
+diff --git a/e2e/route-c.spec.ts b/e2e/route-c.spec.ts
+new file mode 100644
+index 0000000..98f7d5d
+--- /dev/null
++++ b/e2e/route-c.spec.ts
+@@ -0,0 +1,36 @@
++// Route C (edit): load a saved schedule, move a group, a clash appears, undo and save.
++import { expect, test } from '@playwright/test';
++
++test('route C: edit a saved schedule, undo the clash and save', async ({ page }) => {
++  await page.goto('/schedules/s-1187');
++  await expect(page.getByTestId('summary-student')).toContainText('Mara Velde');
++  await page.getByTestId('edit-schedule').click();
++
++  await expect(page).toHaveURL(/\/build$/);
++  await expect(page.getByTestId('editing')).toContainText('Editing schedule s-1187');
++  await expect(page.getByTestId('credit-counter')).toHaveText('3 subjects · 18 credits');
++  await expect(page.getByTestId('undo')).toBeDisabled();
++
++  // Move PHY-110 to group B -> clash with SUS-230-A on Friday
++  await page.getByTestId('group-PHY-110-B').check();
++  await expect(page.getByTestId('conflict-banner')).toContainText('PHY-110-B overlaps SUS-230-A on Fri 12:00-13:30');
++  await expect(page.getByTestId('next')).toBeDisabled();
++
++  // Undo -> back to group A, no clash
++  await page.getByTestId('undo').click();
++  await expect(page.getByTestId('group-PHY-110-A')).toBeChecked();
++  await expect(page.getByTestId('conflict-banner')).toHaveCount(0);
++  await expect(page.getByTestId('undo')).toBeDisabled();
++
++  // Swap DES-120 to group B and save
++  await page.getByTestId('group-DES-120-B').check();
++  await page.getByTestId('next').click();
++  await expect(page.getByTestId('student-name')).toHaveValue('Mara Velde');
++  await page.getByTestId('next').click();
++  const put = page.waitForResponse((r) => r.url().endsWith('/api/schedules/s-1187') && r.request().method() === 'PUT');
++  await page.getByTestId('save-schedule').click();
++  expect((await put).status()).toBe(200);
++  await expect(page).toHaveURL(/\/schedules\/s-1187$/);
++  await page.reload();
++  await expect(page.getByTestId('summary-DES-120-B')).toBeVisible();
++});
+diff --git a/seed/seed.json b/seed/seed.json
+index a24a73e..4ae6479 100644
+--- a/seed/seed.json
++++ b/seed/seed.json
+@@ -54,5 +54,9 @@
+   "students": {
+     "A01-1187": { "id": "A01-1187", "name": "Mara Velde", "program": "Architecture", "email": "mara.velde@valcourt.example" }
+   },
+-  "schedules": {}
++  "schedules": {
++    "s-1187": { "id": "s-1187", "studentId": "A01-1187", "choices": [
++      { "subject": "PHY-110", "group": "A" }, { "subject": "SUS-230", "group": "A" }, { "subject": "DES-120", "group": "A" }
++    ] }
++  }
+ }
+diff --git a/src/state.tsx b/src/state.tsx
+index a7f23d9..3bdd4c8 100644
+--- a/src/state.tsx
++++ b/src/state.tsx
+@@ -1,6 +1,6 @@
+ // Wizard state shared by the three steps (client-only until saved).
+ import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+-import { getSubjects, type Student } from './api';
++import { getSubjects, type Schedule, type Student } from './api';
+ import { credits, findConflicts, type Choice, type Conflict, type Subject } from './conflicts';
+ 
+ export const MIN_SUBJECTS = 3;
+@@ -18,6 +18,10 @@ interface Wizard {
+   student: Student;
+   setStudent: (s: Student) => void;
+   reset: () => void;
++  editingId: string | null;
++  loadForEdit: (schedule: Schedule, student: Student) => void;
++  canUndo: boolean;
++  undo: () => void;
+ }
+ 
+ const EMPTY_STUDENT: Student = { id: '', name: '', program: '', email: '' };
+@@ -28,27 +32,36 @@ export function WizardProvider({ children }: { children: ReactNode }) {
+   const [loadError, setLoadError] = useState(false);
+   const [choices, setChoices] = useState<Choice[]>([]);
+   const [student, setStudent] = useState<Student>(EMPTY_STUDENT);
++  // Route C: editing a saved schedule, with an undo history of earlier choices.
++  const [editingId, setEditingId] = useState<string | null>(null);
++  const [history, setHistory] = useState<Choice[][]>([]);
+ 
+   useEffect(() => { getSubjects().then(setSubjects, () => setLoadError(true)); }, []);
+-  const reset = useCallback(() => { setChoices([]); setStudent(EMPTY_STUDENT); }, []);
++  const reset = useCallback(() => { setChoices([]); setStudent(EMPTY_STUDENT); setEditingId(null); setHistory([]); }, []);
+ 
+   const value = useMemo<Wizard>(() => {
+     const conflicts = findConflicts(subjects, choices);
+     const blockedReason = conflicts.length
+       ? 'Resolve the clash to continue.'
+       : choices.length < MIN_SUBJECTS ? `Choose at least ${MIN_SUBJECTS} subjects to continue.` : '';
++    // Every edit records the previous choices for Undo (computed outside state updaters, which may run twice).
++    const change = (next: (cs: Choice[]) => Choice[]) => { setHistory([...history, choices]); setChoices(next(choices)); };
+     return {
+       subjects, loadError, choices, conflicts, totalCredits: credits(subjects, choices),
+       canContinue: !blockedReason, blockedReason,
+       // Choosing another group of a chosen subject switches it in place.
+-      choose: (subject, group) => setChoices((cs) => cs.some((c) => c.subject === subject)
++      choose: (subject, group) => change((cs) => cs.some((c) => c.subject === subject)
+         ? cs.map((c) => (c.subject === subject ? { subject, group } : c))
+         : [...cs, { subject, group }]),
+-      remove: (subject) => setChoices((cs) => cs.filter((c) => c.subject !== subject)),
++      remove: (subject) => change((cs) => cs.filter((c) => c.subject !== subject)),
+       student, setStudent,
+       reset,
++      editingId,
++      loadForEdit: (schedule, s) => { setChoices(schedule.choices); setStudent(s); setEditingId(schedule.id); setHistory([]); },
++      canUndo: history.length > 0,
++      undo: () => { setChoices(history[history.length - 1]); setHistory(history.slice(0, -1)); },
+     };
+-  }, [subjects, loadError, choices, student, reset]);
++  }, [subjects, loadError, choices, student, reset, editingId, history]);
+ 
+   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+ }
+diff --git a/src/style.css b/src/style.css
+index 76501ca..db4bcd5 100644
+--- a/src/style.css
++++ b/src/style.css
+@@ -35,6 +35,9 @@ h1 { margin: 0; font-size: 28px; }
+ .banner strong { display: block; font-size: 15px; margin-bottom: 4px; }
+ .banner p { margin: 0; font-size: 17px; font-weight: 600; color: #7f1d1d; }
+ 
++.editing { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 14px; border-radius: var(--radius); background: #eff6ff; border: 1px solid #bfdbfe; font-weight: 600; color: #1e3a8a; }
++.secondary { background: var(--card); border: 1px solid var(--accent); color: var(--accent); border-radius: 10px; padding: 9px 18px; font-weight: 600; }
++.secondary:disabled { border-color: var(--line); color: var(--muted); }
+ .week { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; }
+ .week-head, .week-body { display: grid; grid-template-columns: 44px repeat(5, 1fr); gap: 6px; }
+ .week-head span { text-align: center; font-size: 13px; font-weight: 600; color: var(--ink-2); padding-bottom: 6px; }
+diff --git a/src/views/BuildView.tsx b/src/views/BuildView.tsx
+index 01145b0..c61588c 100644
+--- a/src/views/BuildView.tsx
++++ b/src/views/BuildView.tsx
+@@ -12,7 +12,13 @@ export function BuildView() {
+   return (
+     <main className="page">
+       <Stepper current={0} />
+-      <h1>Build your week</h1>
++      <h1>{w.editingId ? 'Edit your week' : 'Build your week'}</h1>
++      {w.editingId && (
++        <div className="editing" data-testid="editing">
++          <span>Editing schedule {w.editingId}</span>
++          <button type="button" className="secondary" disabled={!w.canUndo} onClick={w.undo} data-testid="undo">Undo</button>
++        </div>
++      )}
+       <p className="counter" data-testid="credit-counter">{n} {n === 1 ? 'subject' : 'subjects'} · {w.totalCredits} credits</p>
+       <ConflictBanner conflicts={w.conflicts} />
+       <WeekGrid subjects={w.subjects} choices={w.choices} conflicts={w.conflicts} />
+diff --git a/src/views/ReviewView.tsx b/src/views/ReviewView.tsx
+index 8408fa1..0400651 100644
+--- a/src/views/ReviewView.tsx
++++ b/src/views/ReviewView.tsx
+@@ -17,7 +17,7 @@ export function ReviewView() {
+   async function save() {
+     setSaving(true);
+     setError('');
+-    const id = scheduleIdFor(w.student.id);
++    const id = w.editingId ?? scheduleIdFor(w.student.id);
+     try {
+       await putSchedule(id, w.student.id, w.choices);
+       showToast('Schedule saved');
+diff --git a/src/views/SavedScheduleView.tsx b/src/views/SavedScheduleView.tsx
+index e763bb1..9f197c8 100644
+--- a/src/views/SavedScheduleView.tsx
++++ b/src/views/SavedScheduleView.tsx
+@@ -1,5 +1,5 @@
+ import { useEffect, useState } from 'react';
+-import { Link, useParams } from 'react-router';
++import { Link, useNavigate, useParams } from 'react-router';
+ import { getSchedule, getStudent, type Schedule, type Student } from '../api';
+ import { ScheduleSummary } from '../components/ScheduleSummary';
+ import { WeekGrid } from '../components/WeekGrid';
+@@ -8,7 +8,8 @@ import { useWizard } from '../state';
+ 
+ export function SavedScheduleView() {
+   const { id = '' } = useParams();
+-  const { subjects, reset } = useWizard();
++  const { subjects, reset, loadForEdit } = useWizard();
++  const navigate = useNavigate();
+   const [data, setData] = useState<{ schedule: Schedule; student: Student } | null>(null);
+   const [missing, setMissing] = useState(false);
+ 
+@@ -31,6 +32,8 @@ export function SavedScheduleView() {
+           <p className="counter">{data.schedule.choices.length} subjects · {credits(subjects, data.schedule.choices)} credits</p>
+           <ScheduleSummary subjects={subjects} choices={data.schedule.choices} student={data.student} />
+           <WeekGrid subjects={subjects} choices={data.schedule.choices} />
++          <button type="button" className="primary" data-testid="edit-schedule"
++            onClick={() => { loadForEdit(data.schedule, data.student); navigate('/build'); }}>Edit schedule</button>
+         </>
+       )}
+       <Link to="/build" className="link">Build another schedule</Link>

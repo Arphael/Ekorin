@@ -1,0 +1,229 @@
+{
+  "format": "ekorin.api-contract/1",
+  "source": "manual",
+  "sourceCommit": null,
+  "approved": false,
+  "approvedHash": null,
+  "baseUrl": "/api",
+  "seed": "seed.json",
+  "endpoints": [
+    {
+      "id": "list-categories",
+      "method": "GET",
+      "path": "/categories",
+      "effect": {
+        "kind": "list",
+        "collection": "categories"
+      }
+    },
+    {
+      "id": "search-gear",
+      "method": "GET",
+      "path": "/gear",
+      "effect": {
+        "kind": "list",
+        "collection": "gear",
+        "filter": [
+          {
+            "param": "q",
+            "op": "contains",
+            "fields": [
+              "name"
+            ]
+          },
+          {
+            "param": "category",
+            "op": "in",
+            "field": "category",
+            "split": ","
+          },
+          {
+            "param": "maxPrice",
+            "op": "lte",
+            "field": "pricePerDay",
+            "type": "number"
+          },
+          {
+            "param": "available",
+            "op": "eq",
+            "field": "available",
+            "type": "boolean"
+          }
+        ]
+      }
+    },
+    {
+      "id": "get-gear",
+      "method": "GET",
+      "path": "/gear/:id",
+      "effect": {
+        "kind": "get",
+        "collection": "gear"
+      }
+    },
+    {
+      "id": "get-selection",
+      "method": "GET",
+      "path": "/selections/:id",
+      "effect": {
+        "kind": "get",
+        "collection": "selections"
+      }
+    },
+    {
+      "id": "save-selection",
+      "method": "POST",
+      "path": "/selections",
+      "effect": {
+        "kind": "create",
+        "collection": "selections",
+        "idTemplate": "sel-{n}",
+        "idStart": 101
+      },
+      "request": {
+        "example": {
+          "name": "Studio shoot",
+          "lines": [
+            {
+              "gearId": "g-007",
+              "quantity": 2
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 201,
+        "body": "{ id }",
+        "example": {
+          "id": "sel-101"
+        }
+      }
+    },
+    {
+      "id": "compare-gear",
+      "method": "GET",
+      "path": "/compare",
+      "effect": {
+        "kind": "fixed"
+      },
+      "response": {
+        "status": 200,
+        "example": {
+          "items": [
+            {
+              "id": "g-006",
+              "name": "Otterlens 14mm f/2.8",
+              "category": "lenses",
+              "pricePerDay": 38,
+              "available": true,
+              "image": "/img/g-006.svg",
+              "specs": {
+                "mount": "EF",
+                "weight": "480 g"
+              }
+            },
+            {
+              "id": "g-007",
+              "name": "Otterlens 35mm f/1.4",
+              "category": "lenses",
+              "pricePerDay": 45,
+              "available": true,
+              "image": "/img/g-007.svg",
+              "specs": {
+                "mount": "EF",
+                "weight": "620 g"
+              }
+            },
+            {
+              "id": "g-008",
+              "name": "Otterlens 85mm f/1.8",
+              "category": "lenses",
+              "pricePerDay": 55,
+              "available": true,
+              "image": "/img/g-008.svg",
+              "specs": {
+                "mount": "EF",
+                "weight": "590 g"
+              }
+            }
+          ],
+          "specKeys": [
+            "mount",
+            "weight"
+          ]
+        }
+      },
+      "cases": [
+        {
+          "id": "three-lenses",
+          "when": {
+            "query": {
+              "ids": "g-006,g-007,g-008"
+            }
+          },
+          "response": {
+            "status": 200,
+            "example": {
+              "items": [
+                {
+                  "id": "g-006",
+                  "name": "Otterlens 14mm f/2.8",
+                  "category": "lenses",
+                  "pricePerDay": 38,
+                  "available": true,
+                  "image": "/img/g-006.svg",
+                  "specs": {
+                    "mount": "EF",
+                    "weight": "480 g"
+                  }
+                },
+                {
+                  "id": "g-007",
+                  "name": "Otterlens 35mm f/1.4",
+                  "category": "lenses",
+                  "pricePerDay": 45,
+                  "available": true,
+                  "image": "/img/g-007.svg",
+                  "specs": {
+                    "mount": "EF",
+                    "weight": "620 g"
+                  }
+                },
+                {
+                  "id": "g-008",
+                  "name": "Otterlens 85mm f/1.8",
+                  "category": "lenses",
+                  "pricePerDay": 55,
+                  "available": true,
+                  "image": "/img/g-008.svg",
+                  "specs": {
+                    "mount": "EF",
+                    "weight": "590 g"
+                  }
+                }
+              ],
+              "specKeys": [
+                "mount",
+                "weight"
+              ]
+            }
+          }
+        },
+        {
+          "id": "one-item",
+          "when": {
+            "query": {
+              "ids": "g-006"
+            }
+          },
+          "response": {
+            "status": 400,
+            "example": {
+              "error": "compare 2 or 3 items"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

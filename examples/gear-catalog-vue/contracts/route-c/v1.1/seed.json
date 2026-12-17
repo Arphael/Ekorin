@@ -1,0 +1,407 @@
+{
+  "collections": {
+    "categories": [
+      {
+        "id": "cameras",
+        "name": "Cameras"
+      },
+      {
+        "id": "lenses",
+        "name": "Lenses"
+      },
+      {
+        "id": "lighting",
+        "name": "Lighting"
+      },
+      {
+        "id": "audio",
+        "name": "Audio"
+      },
+      {
+        "id": "support",
+        "name": "Support"
+      }
+    ],
+    "gear": [
+      {
+        "id": "g-001",
+        "name": "Halvar C4 Cinema Body",
+        "category": "cameras",
+        "pricePerDay": 180,
+        "available": true,
+        "image": "/img/g-001.svg",
+        "specs": {
+          "sensor": "Super 35",
+          "mount": "EF",
+          "weight": "1.6 kg"
+        }
+      },
+      {
+        "id": "g-002",
+        "name": "Halvar C2 Compact",
+        "category": "cameras",
+        "pricePerDay": 95,
+        "available": true,
+        "image": "/img/g-002.svg",
+        "specs": {
+          "sensor": "Full frame",
+          "mount": "EF",
+          "weight": "740 g"
+        }
+      },
+      {
+        "id": "g-003",
+        "name": "Ironpod Action Cam X",
+        "category": "cameras",
+        "pricePerDay": 22,
+        "available": true,
+        "image": "/img/g-003.svg",
+        "specs": {
+          "sensor": "1/1.9 in",
+          "mount": "Fixed",
+          "weight": "150 g"
+        }
+      },
+      {
+        "id": "g-004",
+        "name": "Halvar Studio 8K",
+        "category": "cameras",
+        "pricePerDay": 340,
+        "available": false,
+        "image": "/img/g-004.svg",
+        "specs": {
+          "sensor": "Full frame",
+          "mount": "PL",
+          "weight": "2.4 kg"
+        }
+      },
+      {
+        "id": "g-005",
+        "name": "Ironpod Pocket Gimbal Cam",
+        "category": "cameras",
+        "pricePerDay": 30,
+        "available": true,
+        "image": "/img/g-005.svg",
+        "specs": {
+          "sensor": "1 in",
+          "mount": "Fixed",
+          "weight": "180 g"
+        }
+      },
+      {
+        "id": "g-006",
+        "name": "Otterlens 14mm f/2.8",
+        "category": "lenses",
+        "pricePerDay": 38,
+        "available": true,
+        "image": "/img/g-006.svg",
+        "specs": {
+          "mount": "EF",
+          "weight": "480 g"
+        }
+      },
+      {
+        "id": "g-007",
+        "name": "Otterlens 35mm f/1.4",
+        "category": "lenses",
+        "pricePerDay": 45,
+        "available": true,
+        "image": "/img/g-007.svg",
+        "specs": {
+          "mount": "EF",
+          "weight": "620 g"
+        }
+      },
+      {
+        "id": "g-008",
+        "name": "Otterlens 85mm f/1.8",
+        "category": "lenses",
+        "pricePerDay": 55,
+        "available": true,
+        "image": "/img/g-008.svg",
+        "specs": {
+          "mount": "EF",
+          "weight": "590 g"
+        }
+      },
+      {
+        "id": "g-009",
+        "name": "Halvar Cine Lens 50mm T1.5",
+        "category": "lenses",
+        "pricePerDay": 95,
+        "available": true,
+        "image": "/img/g-009.svg",
+        "specs": {
+          "mount": "PL",
+          "weight": "1.1 kg"
+        }
+      },
+      {
+        "id": "g-010",
+        "name": "Ironpod Macro Lens 100mm",
+        "category": "lenses",
+        "pricePerDay": 52,
+        "available": false,
+        "image": "/img/g-010.svg",
+        "specs": {
+          "mount": "EF",
+          "weight": "650 g"
+        }
+      },
+      {
+        "id": "g-011",
+        "name": "Brightwell Panel 60",
+        "category": "lighting",
+        "pricePerDay": 28,
+        "available": true,
+        "image": "/img/g-011.svg",
+        "specs": {
+          "output": "60 W",
+          "color": "Bi-color",
+          "weight": "1.3 kg"
+        }
+      },
+      {
+        "id": "g-012",
+        "name": "Brightwell Fresnel 300",
+        "category": "lighting",
+        "pricePerDay": 48,
+        "available": true,
+        "image": "/img/g-012.svg",
+        "specs": {
+          "output": "300 W",
+          "color": "Daylight",
+          "weight": "3.2 kg"
+        }
+      },
+      {
+        "id": "g-013",
+        "name": "Brightwell Tube RGB",
+        "category": "lighting",
+        "pricePerDay": 24,
+        "available": true,
+        "image": "/img/g-013.svg",
+        "specs": {
+          "output": "18 W",
+          "color": "RGB",
+          "weight": "700 g"
+        }
+      },
+      {
+        "id": "g-014",
+        "name": "Brightwell Softbox 90",
+        "category": "lighting",
+        "pricePerDay": 12,
+        "available": false,
+        "image": "/img/g-014.svg",
+        "specs": {
+          "size": "90 cm",
+          "mount": "Bowens",
+          "weight": "1.5 kg"
+        }
+      },
+      {
+        "id": "g-015",
+        "name": "Brightwell Mini Spot",
+        "category": "lighting",
+        "pricePerDay": 16,
+        "available": true,
+        "image": "/img/g-015.svg",
+        "specs": {
+          "output": "40 W",
+          "color": "Daylight",
+          "weight": "600 g"
+        }
+      },
+      {
+        "id": "g-016",
+        "name": "Sable Audio Shotgun Mic",
+        "category": "audio",
+        "pricePerDay": 26,
+        "available": true,
+        "image": "/img/g-016.svg",
+        "specs": {
+          "pattern": "Supercardioid",
+          "connector": "XLR",
+          "weight": "170 g"
+        }
+      },
+      {
+        "id": "g-017",
+        "name": "Sable Audio Wireless Lav Kit",
+        "category": "audio",
+        "pricePerDay": 34,
+        "available": true,
+        "image": "/img/g-017.svg",
+        "specs": {
+          "channels": "2",
+          "range": "100 m",
+          "weight": "220 g"
+        }
+      },
+      {
+        "id": "g-018",
+        "name": "Sable Audio Field Recorder",
+        "category": "audio",
+        "pricePerDay": 40,
+        "available": false,
+        "image": "/img/g-018.svg",
+        "specs": {
+          "tracks": "6",
+          "format": "32-bit float",
+          "weight": "900 g"
+        }
+      },
+      {
+        "id": "g-019",
+        "name": "Sable Audio Boom Pole",
+        "category": "audio",
+        "pricePerDay": 9,
+        "available": true,
+        "image": "/img/g-019.svg",
+        "specs": {
+          "length": "3 m",
+          "material": "Carbon",
+          "weight": "450 g"
+        }
+      },
+      {
+        "id": "g-020",
+        "name": "Sable Audio Monitor Headphones",
+        "category": "audio",
+        "pricePerDay": 7,
+        "available": true,
+        "image": "/img/g-020.svg",
+        "specs": {
+          "type": "Closed back",
+          "impedance": "64 ohm",
+          "weight": "290 g"
+        }
+      },
+      {
+        "id": "g-021",
+        "name": "Ironpod Carbon Tripod",
+        "category": "support",
+        "pricePerDay": 18,
+        "available": true,
+        "image": "/img/g-021.svg",
+        "specs": {
+          "max load": "8 kg",
+          "height": "1.6 m",
+          "weight": "1.9 kg"
+        }
+      },
+      {
+        "id": "g-022",
+        "name": "Ironpod Slider 80",
+        "category": "support",
+        "pricePerDay": 25,
+        "available": true,
+        "image": "/img/g-022.svg",
+        "specs": {
+          "length": "80 cm",
+          "max load": "6 kg",
+          "weight": "2.1 kg"
+        }
+      },
+      {
+        "id": "g-023",
+        "name": "Ironpod Gimbal Pro",
+        "category": "support",
+        "pricePerDay": 42,
+        "available": false,
+        "image": "/img/g-023.svg",
+        "specs": {
+          "max load": "4.5 kg",
+          "battery": "12 h",
+          "weight": "1.4 kg"
+        }
+      },
+      {
+        "id": "g-024",
+        "name": "Ironpod Lens Cleaning Kit",
+        "category": "support",
+        "pricePerDay": 6,
+        "available": true,
+        "image": "/img/g-024.svg",
+        "specs": {
+          "items": "7",
+          "case": "Zip pouch",
+          "weight": "200 g"
+        }
+      }
+    ],
+    "kits": [
+      {
+        "id": "kit-interview",
+        "name": "Interview kit",
+        "description": "Two-light talking head with wireless sound.",
+        "lines": [
+          {
+            "gearId": "g-002",
+            "quantity": 1
+          },
+          {
+            "gearId": "g-007",
+            "quantity": 1
+          },
+          {
+            "gearId": "g-011",
+            "quantity": 2
+          },
+          {
+            "gearId": "g-017",
+            "quantity": 1
+          },
+          {
+            "gearId": "g-021",
+            "quantity": 1
+          }
+        ]
+      },
+      {
+        "id": "kit-product",
+        "name": "Product shot kit",
+        "description": "Macro detail on a slider with soft light.",
+        "lines": [
+          {
+            "gearId": "g-001",
+            "quantity": 1
+          },
+          {
+            "gearId": "g-010",
+            "quantity": 1
+          },
+          {
+            "gearId": "g-014",
+            "quantity": 2
+          },
+          {
+            "gearId": "g-022",
+            "quantity": 1
+          }
+        ]
+      },
+      {
+        "id": "kit-run-and-gun",
+        "name": "Run-and-gun kit",
+        "description": "Light, fast and handheld.",
+        "lines": [
+          {
+            "gearId": "g-005",
+            "quantity": 1
+          },
+          {
+            "gearId": "g-016",
+            "quantity": 1
+          },
+          {
+            "gearId": "g-020",
+            "quantity": 1
+          }
+        ]
+      }
+    ],
+    "selections": []
+  }
+}

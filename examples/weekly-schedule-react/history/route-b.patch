@@ -1,0 +1,301 @@
+diff --git a/README.md b/README.md
+index ab26a1e..1d1f17d 100644
+--- a/README.md
++++ b/README.md
+@@ -33,6 +33,10 @@ npm run build    # type check + production build
+ 
+ Clash detection lives in `src/conflicts.ts` (pure). The API imports the same file, so `PUT /api/schedules/:id` returns 409 for clashing groups.
+ 
++## Route B: auto-build
++
++Choose subjects with any group, press "Suggest schedule" (`POST /api/suggestions`) to get a clash-free option, accept it and save.
++
+ ## API
+ 
+ | Method | Path |
+diff --git a/e2e/route-b.spec.ts b/e2e/route-b.spec.ts
+new file mode 100644
+index 0000000..173e878
+--- /dev/null
++++ b/e2e/route-b.spec.ts
+@@ -0,0 +1,35 @@
++// Route B (auto-build): choose subjects, "Suggest schedule" generates a clash-free option, accept and save.
++import { expect, test } from '@playwright/test';
++
++test('route B: suggest a clash-free schedule, accept and save', async ({ page }) => {
++  await page.goto('/build');
++  await page.getByTestId('group-MAT-101-A').check();
++  await page.getByTestId('group-PHY-110-B').check();
++  await page.getByTestId('group-HIS-205-A').check();
++  await expect(page.getByTestId('conflict-banner')).toBeVisible();
++
++  const post = page.waitForResponse((r) => r.url().endsWith('/api/suggestions') && r.request().method() === 'POST');
++  await page.getByTestId('suggest').click();
++  expect((await post).status()).toBe(200);
++  await expect(page.getByTestId('suggestion')).toContainText('MAT-101-A · PHY-110-A · HIS-205-A');
++
++  await page.getByTestId('accept-suggestion').click();
++  await expect(page.getByTestId('conflict-banner')).toHaveCount(0);
++  await expect(page.getByTestId('group-PHY-110-A')).toBeChecked();
++  await expect(page.getByTestId('credit-counter')).toHaveText('3 subjects · 18 credits');
++
++  await page.getByTestId('next').click();
++  await page.getByTestId('student-name').fill('Theo Kasai');
++  await page.getByTestId('student-id').fill('A01-2391');
++  await page.getByTestId('student-program').selectOption('Industrial Design');
++  await page.getByTestId('student-email').fill('theo.kasai@valcourt.example');
++  await page.getByTestId('next').click();
++  await page.getByTestId('save-schedule').click();
++  await expect(page).toHaveURL(/\/schedules\/s-2391$/);
++  await expect(page.getByTestId('summary-PHY-110-A')).toBeVisible();
++});
++
++test('route B: no suggestion when every combination clashes', async ({ request }) => {
++  const r = await request.post('/api/suggestions', { data: { subjects: ['NOPE-1'] } });
++  expect(r.status()).toBe(422);
++});
+diff --git a/server/index.mjs b/server/index.mjs
+index c2aa043..3e3ed14 100644
+--- a/server/index.mjs
++++ b/server/index.mjs
+@@ -1,6 +1,6 @@
+ // Local API for weekly-schedule-react (doc 01 §2.5). Node 24, no dependencies.
+ import { createServer } from 'node:http';
+-import { loadState, putSchedule, putStudent, saveState } from './store.mjs';
++import { loadState, putSchedule, putStudent, saveState, suggest } from './store.mjs';
+ 
+ const PORT = Number(process.env.API_PORT || 8788);
+ const state = loadState();
+@@ -25,6 +25,12 @@ const server = createServer(async (req, res) => {
+     const item = state[resource][id];
+     return item ? send(res, 200, item) : send(res, 404, { error: `${resource.slice(0, -1)} not found` });
+   }
++  if (req.method === 'POST' && resource === 'suggestions' && !id) {
++    const body = await readJson(req);
++    if (body === undefined) return send(res, 400, { error: 'invalid JSON' });
++    const r = suggest(state, body);
++    return send(res, r.status, r.body);
++  }
+   if (req.method === 'PUT' && (resource === 'students' || resource === 'schedules') && id) {
+     const body = await readJson(req);
+     if (body === undefined) return send(res, 400, { error: 'invalid JSON' });
+diff --git a/server/store.mjs b/server/store.mjs
+index 9d33d94..6949113 100644
+--- a/server/store.mjs
++++ b/server/store.mjs
+@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+ import { dirname, join } from 'node:path';
+ import { fileURLToPath } from 'node:url';
+ import { describeConflict, findConflicts } from '../src/conflicts.ts';
++import { suggestSchedule } from '../src/suggest.ts';
+ 
+ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+ export const SEED = join(ROOT, 'seed', 'seed.json');
+@@ -32,6 +33,13 @@ export function putStudent(state, id, body) {
+   return { status: 200, body: state.students[id] };
+ }
+ 
++export function suggest(state, body) {
++  const codes = Array.isArray(body?.subjects) ? body.subjects : [];
++  if (!codes.length) return bad('subjects are required');
++  const choices = suggestSchedule(state.subjects, codes);
++  return choices ? { status: 200, body: { choices } } : { status: 422, body: { error: 'no clash-free combination' } };
++}
++
+ export function putSchedule(state, id, body) {
+   const choices = Array.isArray(body?.choices) ? body.choices : [];
+   if (!state.students[body?.studentId]) return bad('unknown student');
+diff --git a/server/store.test.mjs b/server/store.test.mjs
+index 2f360e8..c0d4946 100644
+--- a/server/store.test.mjs
++++ b/server/store.test.mjs
+@@ -1,5 +1,5 @@
+ import { describe, expect, it } from 'vitest';
+-import { loadState, putSchedule, putStudent, SEED } from './store.mjs';
++import { loadState, putSchedule, putStudent, SEED, suggest } from './store.mjs';
+ 
+ const theo = { id: 'A01-2391', name: 'Theo Kasai', program: 'Industrial Design', email: 'theo.kasai@valcourt.example' };
+ const routeA = [{ subject: 'MAT-101', group: 'A' }, { subject: 'PHY-110', group: 'C' }, { subject: 'HIS-205', group: 'A' }];
+@@ -18,6 +18,14 @@ describe('putStudent', () => {
+   });
+ });
+ 
++describe('suggest (route B)', () => {
++  it('returns a clash-free suggestion, 400 without subjects', () => {
++    const state = loadState(SEED);
++    expect(suggest(state, { subjects: ['MAT-101', 'PHY-110', 'HIS-205'] }).body.choices).toHaveLength(3);
++    expect(suggest(state, {}).status).toBe(400);
++  });
++});
++
+ describe('putSchedule', () => {
+   it('stores the route A schedule', () => {
+     const state = loadState(SEED);
+diff --git a/src/api.ts b/src/api.ts
+index 96bcbf7..7d4f739 100644
+--- a/src/api.ts
++++ b/src/api.ts
+@@ -26,5 +26,8 @@ export const getSchedule = (id: string) => request<Schedule>(`/api/schedules/${e
+ export const putSchedule = (id: string, studentId: string, choices: Choice[]) =>
+   request<Schedule>(`/api/schedules/${encodeURIComponent(id)}`, put({ studentId, choices }));
+ 
++export const suggestSchedule = (subjects: string[]) =>
++  request<{ choices: Choice[] }>('/api/suggestions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ subjects }) });
++
+ /** Schedule id derived from the student id: A01-2391 -> s-2391. */
+ export const scheduleIdFor = (studentId: string) => `s-${studentId.split('-')[1]}`;
+diff --git a/src/components/SuggestPanel.tsx b/src/components/SuggestPanel.tsx
+new file mode 100644
+index 0000000..5ca8e04
+--- /dev/null
++++ b/src/components/SuggestPanel.tsx
+@@ -0,0 +1,39 @@
++import { useState } from 'react';
++import { suggestSchedule } from '../api';
++import { groupCode, type Choice } from '../conflicts';
++
++// Route B: asks the API for a clash-free combination of the chosen subjects.
++export function SuggestPanel({ subjects, onAccept }: { subjects: string[]; onAccept: (c: Choice[]) => void }) {
++  const [suggestion, setSuggestion] = useState<Choice[] | null>(null);
++  const [error, setError] = useState('');
++  const [busy, setBusy] = useState(false);
++
++  async function ask() {
++    setBusy(true);
++    setError('');
++    try {
++      setSuggestion((await suggestSchedule(subjects)).choices);
++    } catch {
++      setSuggestion(null);
++      setError('No clash-free combination for these subjects.');
++    } finally {
++      setBusy(false);
++    }
++  }
++
++  return (
++    <section className="suggest" aria-label="Suggest schedule">
++      <button type="button" className="secondary" disabled={!subjects.length || busy} onClick={ask} data-testid="suggest">Suggest schedule</button>
++      {error && <p role="alert" className="error">{error}</p>}
++      {suggestion && (
++        <div className="suggestion" data-testid="suggestion">
++          <p><strong>Clash-free option:</strong> {suggestion.map(groupCode).join(' · ')}</p>
++          <div className="suggestion-actions">
++            <button type="button" className="primary" onClick={() => { onAccept(suggestion); setSuggestion(null); }} data-testid="accept-suggestion">Accept</button>
++            <button type="button" className="link" onClick={() => setSuggestion(null)}>Dismiss</button>
++          </div>
++        </div>
++      )}
++    </section>
++  );
++}
+diff --git a/src/state.tsx b/src/state.tsx
+index a7f23d9..d50c430 100644
+--- a/src/state.tsx
++++ b/src/state.tsx
+@@ -15,6 +15,7 @@ interface Wizard {
+   blockedReason: string;
+   choose: (subject: string, group: string) => void;
+   remove: (subject: string) => void;
++  replaceChoices: (choices: Choice[]) => void;
+   student: Student;
+   setStudent: (s: Student) => void;
+   reset: () => void;
+@@ -45,6 +46,7 @@ export function WizardProvider({ children }: { children: ReactNode }) {
+         ? cs.map((c) => (c.subject === subject ? { subject, group } : c))
+         : [...cs, { subject, group }]),
+       remove: (subject) => setChoices((cs) => cs.filter((c) => c.subject !== subject)),
++      replaceChoices: setChoices,
+       student, setStudent,
+       reset,
+     };
+diff --git a/src/style.css b/src/style.css
+index 76501ca..8d2e78b 100644
+--- a/src/style.css
++++ b/src/style.css
+@@ -35,6 +35,12 @@ h1 { margin: 0; font-size: 28px; }
+ .banner strong { display: block; font-size: 15px; margin-bottom: 4px; }
+ .banner p { margin: 0; font-size: 17px; font-weight: 600; color: #7f1d1d; }
+ 
++.suggest { display: grid; gap: 10px; justify-items: start; }
++.secondary { background: var(--card); border: 1px solid var(--accent); color: var(--accent); border-radius: 10px; padding: 11px 20px; font-weight: 600; }
++.secondary:disabled { border-color: var(--line); color: var(--muted); }
++.suggestion { width: 100%; background: #f0fdfa; border: 1px solid #99f6e4; border-radius: var(--radius); padding: 14px 16px; }
++.suggestion p { margin: 0 0 10px; font-size: 16px; }
++.suggestion-actions { display: flex; gap: 16px; align-items: center; }
+ .week { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; }
+ .week-head, .week-body { display: grid; grid-template-columns: 44px repeat(5, 1fr); gap: 6px; }
+ .week-head span { text-align: center; font-size: 13px; font-weight: 600; color: var(--ink-2); padding-bottom: 6px; }
+diff --git a/src/suggest.test.ts b/src/suggest.test.ts
+new file mode 100644
+index 0000000..47d809f
+--- /dev/null
++++ b/src/suggest.test.ts
+@@ -0,0 +1,22 @@
++import { readFileSync } from 'node:fs';
++import { describe, expect, it } from 'vitest';
++import { findConflicts, type Subject } from './conflicts';
++import { suggestSchedule } from './suggest';
++
++const { subjects } = JSON.parse(readFileSync(new URL('../seed/seed.json', import.meta.url), 'utf8')) as { subjects: Subject[] };
++
++describe('suggestSchedule (route B)', () => {
++  it('returns a clash-free choice keeping the subject order', () => {
++    const s = suggestSchedule(subjects, ['MAT-101', 'PHY-110', 'HIS-205']);
++    expect(s).toEqual([{ subject: 'MAT-101', group: 'A' }, { subject: 'PHY-110', group: 'A' }, { subject: 'HIS-205', group: 'A' }]);
++    expect(findConflicts(subjects, s!)).toEqual([]);
++  });
++  it('returns null for unknown subjects or when every combination clashes', () => {
++    expect(suggestSchedule(subjects, ['NOPE-1'])).toBeNull();
++    const custom: Subject[] = [
++      { code: 'X', name: 'X', credits: 1, groups: [{ id: 'A', slots: [{ day: 'mon', start: '09:00', end: '10:00' }] }] },
++      { code: 'Y', name: 'Y', credits: 1, groups: [{ id: 'A', slots: [{ day: 'mon', start: '09:00', end: '10:00' }] }] },
++    ];
++    expect(suggestSchedule(custom, ['X', 'Y'])).toBeNull();
++  });
++});
+diff --git a/src/suggest.ts b/src/suggest.ts
+new file mode 100644
+index 0000000..af640f1
+--- /dev/null
++++ b/src/suggest.ts
+@@ -0,0 +1,19 @@
++// Route B: a clash-free choice of groups for the given subjects (depth-first, groups in seed order).
++import { findConflicts, type Choice, type Subject } from './conflicts.ts';
++
++export function suggestSchedule(subjects: Subject[], codes: string[]): Choice[] | null {
++  const pool = codes.map((code) => subjects.find((s) => s.code === code));
++  if (pool.some((s) => !s)) return null;
++  const pick = (i: number, acc: Choice[]): Choice[] | null => {
++    if (i === pool.length) return acc;
++    for (const g of pool[i]!.groups) {
++      const next = [...acc, { subject: pool[i]!.code, group: g.id }];
++      if (!findConflicts(subjects, next).length) {
++        const done = pick(i + 1, next);
++        if (done) return done;
++      }
++    }
++    return null;
++  };
++  return pick(0, []);
++}
+diff --git a/src/views/BuildView.tsx b/src/views/BuildView.tsx
+index 01145b0..5c0cdbd 100644
+--- a/src/views/BuildView.tsx
++++ b/src/views/BuildView.tsx
+@@ -2,6 +2,7 @@ import { useNavigate } from 'react-router';
+ import { ConflictBanner } from '../components/ConflictBanner';
+ import { Stepper } from '../components/Stepper';
+ import { SubjectList } from '../components/SubjectList';
++import { SuggestPanel } from '../components/SuggestPanel';
+ import { WeekGrid } from '../components/WeekGrid';
+ import { useWizard } from '../state';
+ 
+@@ -15,6 +16,7 @@ export function BuildView() {
+       <h1>Build your week</h1>
+       <p className="counter" data-testid="credit-counter">{n} {n === 1 ? 'subject' : 'subjects'} · {w.totalCredits} credits</p>
+       <ConflictBanner conflicts={w.conflicts} />
++      <SuggestPanel subjects={w.choices.map((c) => c.subject)} onAccept={w.replaceChoices} />
+       <WeekGrid subjects={w.subjects} choices={w.choices} conflicts={w.conflicts} />
+       <div className="actions">
+         <button type="button" className="primary" disabled={!w.canContinue} aria-describedby="next-reason"

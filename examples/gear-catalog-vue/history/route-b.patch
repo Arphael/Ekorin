@@ -1,0 +1,358 @@
+diff --git a/README.md b/README.md
+index 588522a..3e799cc 100644
+--- a/README.md
++++ b/README.md
+@@ -32,6 +32,10 @@ npm run build    # type check + production build
+ 9. Save "Studio shoot · day 1" (`/selections/sel-101`).
+ 10. Reload: the saved selection is still there.
+ 
++## Route B: compare
++
++Mark up to 3 items with "Compare", open the side-by-side view (`/compare?ids=...`, `GET /api/compare`), choose one and save it.
++
+ ## API
+ 
+ | Method | Path |
+diff --git a/e2e/route-b.spec.ts b/e2e/route-b.spec.ts
+new file mode 100644
+index 0000000..dd425c6
+--- /dev/null
++++ b/e2e/route-b.spec.ts
+@@ -0,0 +1,37 @@
++// Route B (compare): mark 3 items, compare side by side, pick one and save it.
++import { expect, test } from '@playwright/test';
++
++test('route B: compare three lenses, choose one and save', async ({ page }) => {
++  await page.goto('/');
++  await page.getByTestId('search').fill('otterlens');
++  await expect(page.getByTestId('result-count')).toHaveText('3 items');
++
++  for (const id of ['g-006', 'g-007', 'g-008']) await page.getByTestId(`compare-${id}`).check();
++  await expect(page.getByTestId('compare-bar')).toContainText('3 of 3 marked to compare');
++  await page.getByTestId('open-compare').click();
++
++  await expect(page).toHaveURL(/\/compare\?ids=g-006,g-007,g-008$/);
++  const table = page.getByTestId('compare-table');
++  await expect(table.locator('[data-testid^=compare-col-]')).toHaveCount(3);
++  await expect(table).toContainText('45 / day');
++  await expect(table).toContainText('620 g');
++
++  await page.getByTestId('choose-g-007').click();
++  await expect(page.getByTestId('toast')).toHaveText('Otterlens 35mm f/1.4 added to selection');
++  await expect(page.getByTestId('line-g-007')).toContainText('× 1');
++  await expect(page.getByTestId('total')).toContainText('45');
++
++  await page.getByTestId('selection-name').fill('Lens pick');
++  await page.getByTestId('save-selection').click();
++  await expect(page).toHaveURL(/\/selections\/sel-\d+$/); // ids depend on earlier tests in the run
++  await expect(page.getByTestId('saved-line-g-007')).toContainText('× 1');
++});
++
++test('route B: a fourth item cannot be marked and the API rejects a single id', async ({ page, request }) => {
++  await page.goto('/');
++  await page.getByTestId('search').fill('lens');
++  await expect(page.getByTestId('result-count')).toHaveText('6 items');
++  for (const id of ['g-006', 'g-007', 'g-008']) await page.getByTestId(`compare-${id}`).check();
++  await expect(page.getByTestId('compare-g-009')).toBeDisabled();
++  expect((await request.get('/api/compare?ids=g-006')).status()).toBe(400);
++});
+diff --git a/server/index.mjs b/server/index.mjs
+index ee55989..96419fe 100644
+--- a/server/index.mjs
++++ b/server/index.mjs
+@@ -1,6 +1,6 @@
+ // Local API for gear-catalog-vue (doc 01 §1.4). Node 24, no dependencies.
+ import { createServer } from 'node:http';
+-import { createSelection, filterGear, loadState, saveState } from './store.mjs';
++import { compareGear, createSelection, filterGear, loadState, saveState } from './store.mjs';
+ 
+ const PORT = Number(process.env.API_PORT || 8787);
+ const state = loadState();
+@@ -25,6 +25,10 @@ const server = createServer(async (req, res) => {
+   if (req.method === 'GET' && resource === 'gear' && !id) {
+     return send(res, 200, filterGear(state.gear, Object.fromEntries(url.searchParams)));
+   }
++  if (req.method === 'GET' && resource === 'compare' && !id) {
++    const result = compareGear(state.gear, url.searchParams.get('ids'));
++    return send(res, result.error ? 400 : 200, result);
++  }
+   if (req.method === 'GET' && resource === 'gear') {
+     const item = state.gear.find((g) => g.id === id);
+     return item ? send(res, 200, item) : send(res, 404, { error: 'gear not found' });
+diff --git a/server/store.mjs b/server/store.mjs
+index dae859f..6b73508 100644
+--- a/server/store.mjs
++++ b/server/store.mjs
+@@ -28,6 +28,15 @@ export function filterGear(gear, { q = '', category = '', maxPrice = '', availab
+     (available !== 'true' || g.available));
+ }
+ 
++// Route B: side-by-side comparison of 2-3 items with the union of their spec keys.
++export function compareGear(gear, ids) {
++  const list = (ids ?? '').split(',').filter(Boolean);
++  if (list.length < 2 || list.length > 3) return { error: 'compare 2 or 3 items' };
++  const items = list.map((id) => gear.find((g) => g.id === id));
++  if (items.some((g) => !g)) return { error: 'unknown gear' };
++  return { items, specKeys: [...new Set(items.flatMap((g) => Object.keys(g.specs)))] };
++}
++
+ // Validates and stores a selection; ids are sequential from sel-101 so evidence is stable.
+ export function createSelection(state, body) {
+   const name = typeof body?.name === 'string' ? body.name.trim() : '';
+diff --git a/server/store.test.mjs b/server/store.test.mjs
+index 86cd7b7..b01383e 100644
+--- a/server/store.test.mjs
++++ b/server/store.test.mjs
+@@ -1,5 +1,5 @@
+ import { describe, expect, it } from 'vitest';
+-import { createSelection, filterGear, loadState, SEED } from './store.mjs';
++import { compareGear, createSelection, filterGear, loadState, SEED } from './store.mjs';
+ 
+ const seed = () => loadState(SEED);
+ 
+@@ -16,6 +16,20 @@ describe('filterGear (doc 01 §1.3 film route counts)', () => {
+   it('accepts several categories', () => expect(filterGear(gear, { category: 'audio,support' })).toHaveLength(9));
+ });
+ 
++describe('compareGear (route B)', () => {
++  const { gear } = seed();
++  it('returns the items in order and the union of spec keys', () => {
++    const r = compareGear(gear, 'g-006,g-007,g-008');
++    expect(r.items.map((g) => g.id)).toEqual(['g-006', 'g-007', 'g-008']);
++    expect(r.specKeys).toEqual(['mount', 'weight']);
++  });
++  it('rejects fewer than 2, more than 3 and unknown ids', () => {
++    expect(compareGear(gear, 'g-006').error).toBeTruthy();
++    expect(compareGear(gear, 'g-001,g-002,g-003,g-004').error).toBeTruthy();
++    expect(compareGear(gear, 'g-006,nope').error).toBeTruthy();
++  });
++});
++
+ describe('createSelection', () => {
+   it('assigns sequential ids from sel-101', () => {
+     const state = seed();
+diff --git a/src/api.ts b/src/api.ts
+index 0beba3d..b8e4c58 100644
+--- a/src/api.ts
++++ b/src/api.ts
+@@ -1,5 +1,5 @@
+ // Every network call of the app lives here (doc 01 §0.3): fetch to relative /api paths.
+-import type { Category, Gear, GearQuery, Selection, SelectionLine } from './types';
++import type { Category, Comparison, Gear, GearQuery, Selection, SelectionLine } from './types';
+ 
+ async function request<T>(path: string, init?: RequestInit): Promise<T> {
+   const res = await fetch(path, init);
+@@ -25,6 +25,10 @@ export function getGear(id: string): Promise<Gear> {
+   return request(`/api/gear/${encodeURIComponent(id)}`);
+ }
+ 
++export function compareGear(ids: string[]): Promise<Comparison> {
++  return request(`/api/compare?ids=${ids.map(encodeURIComponent).join(',')}`);
++}
++
+ export function saveSelection(name: string, lines: SelectionLine[]): Promise<{ id: string }> {
+   return request('/api/selections', {
+     method: 'POST',
+diff --git a/src/compare.ts b/src/compare.ts
+new file mode 100644
+index 0000000..3812a5f
+--- /dev/null
++++ b/src/compare.ts
+@@ -0,0 +1,10 @@
++// Items marked for comparison (route B): 2 to 3.
++import { reactive } from 'vue';
++
++export const MAX_COMPARE = 3;
++export const compare = reactive({ ids: [] as string[] });
++
++export function toggleCompare(id: string) {
++  if (compare.ids.includes(id)) compare.ids = compare.ids.filter((x) => x !== id);
++  else if (compare.ids.length < MAX_COMPARE) compare.ids.push(id);
++}
+diff --git a/src/components/GearCard.vue b/src/components/GearCard.vue
+index c1a627c..facce39 100644
+--- a/src/components/GearCard.vue
++++ b/src/components/GearCard.vue
+@@ -1,4 +1,5 @@
+ <script setup lang="ts">
++import { MAX_COMPARE, compare, toggleCompare } from '../compare';
+ import type { Gear } from '../types';
+ 
+ defineProps<{ gear: Gear }>();
+@@ -15,5 +16,11 @@ const emit = defineEmits<{ open: [id: string] }>();
+         <span class="badge" :class="gear.available ? 'ok' : 'off'">{{ gear.available ? 'Available' : 'Booked' }}</span>
+       </span>
+     </button>
++    <label class="compare-toggle">
++      <input type="checkbox" :checked="compare.ids.includes(gear.id)"
++        :disabled="!compare.ids.includes(gear.id) && compare.ids.length >= MAX_COMPARE"
++        :data-testid="`compare-${gear.id}`" @change="toggleCompare(gear.id)">
++      Compare
++    </label>
+   </li>
+ </template>
+diff --git a/src/main.ts b/src/main.ts
+index e5e1092..1110acc 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -6,6 +6,7 @@ import { createRouter, createWebHistory } from 'vue-router';
+ import App from './App.vue';
+ import CatalogView from './views/CatalogView.vue';
+ import SavedSelectionsView from './views/SavedSelectionsView.vue';
++import CompareView from './views/CompareView.vue';
+ import './style.css';
+ 
+ const router = createRouter({
+@@ -13,6 +14,7 @@ const router = createRouter({
+   routes: [
+     { path: '/', component: CatalogView },
+     { path: '/selections/:id', component: SavedSelectionsView, props: true },
++    { path: '/compare', component: CompareView },
+   ],
+ });
+ 
+diff --git a/src/style.css b/src/style.css
+index ec67ac2..c5596d1 100644
+--- a/src/style.css
++++ b/src/style.css
+@@ -84,6 +84,19 @@ button:disabled { cursor: not-allowed; }
+ .stepper button { border: 0; background: none; width: 40px; height: 42px; font-size: 20px; }
+ .stepper output { min-width: 28px; text-align: center; font-weight: 600; }
+ 
++.compare-toggle { display: flex; gap: 8px; align-items: center; padding: 8px 12px 0; font-size: 14px; color: var(--ink-2); }
++.compare-toggle input { width: 16px; height: 16px; accent-color: var(--accent); }
++.card { display: flex; flex-direction: column; }
++.compare-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 16px; margin-bottom: 14px;
++  background: #eef2ff; border: 1px solid #c7d2fe; border-radius: var(--radius); font-weight: 600; color: var(--accent); }
++.compare { max-width: 1100px; margin: 0 auto; padding: 32px; }
++.compare-table { width: 100%; border-collapse: separate; border-spacing: 0; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
++.compare-table th, .compare-table td { padding: 14px 16px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
++.compare-table thead th { vertical-align: bottom; }
++.compare-table img { display: block; border-radius: 12px; margin-bottom: 8px; }
++.compare-name { font-size: 17px; }
++.compare-price { font-size: 18px; font-weight: 600; }
++.cap { text-transform: capitalize; }
+ .saved { max-width: 720px; margin: 0 auto; padding: 32px; }
+ .saved h1 { margin: 20px 0 4px; }
+ .saved .lines img { border-radius: 8px; }
+diff --git a/src/types.ts b/src/types.ts
+index d7a8641..ae979f1 100644
+--- a/src/types.ts
++++ b/src/types.ts
+@@ -12,6 +12,8 @@ export interface Gear {
+ 
+ export interface GearQuery { q: string; categories: string[]; maxPrice: number | null; available: boolean }
+ 
++export interface Comparison { items: Gear[]; specKeys: string[] }
++
+ export interface SelectionLine { gearId: string; quantity: number }
+ 
+ export interface Selection { id: string; name: string; lines: SelectionLine[] }
+diff --git a/src/views/CatalogView.vue b/src/views/CatalogView.vue
+index 639b666..44d75c6 100644
+--- a/src/views/CatalogView.vue
++++ b/src/views/CatalogView.vue
+@@ -1,6 +1,8 @@
+ <script setup lang="ts">
+ import { onMounted, reactive, ref, watch } from 'vue';
+ import { getCategories, getGear, searchGear } from '../api';
++import { useRouter } from 'vue-router';
++import { compare } from '../compare';
+ import { addToSelection } from '../selection';
+ import type { Category, Gear, GearQuery } from '../types';
+ import SearchBar from '../components/SearchBar.vue';
+@@ -16,6 +18,7 @@ const results = ref<Gear[]>([]);
+ const loading = ref(true);
+ const failed = ref(false);
+ const detail = ref<Gear | null>(null);
++const router = useRouter();
+ 
+ let requestId = 0;
+ async function load() {
+@@ -64,6 +67,11 @@ onMounted(async () => {
+       <p class="count" aria-live="polite" data-testid="result-count">
+         {{ results.length }} {{ results.length === 1 ? 'item' : 'items' }}
+       </p>
++      <div v-if="compare.ids.length" class="compare-bar" data-testid="compare-bar">
++        <span>{{ compare.ids.length }} of 3 marked to compare</span>
++        <button type="button" class="primary" :disabled="compare.ids.length < 2" data-testid="open-compare"
++          @click="router.push({ path: '/compare', query: { ids: compare.ids.join(',') } })">Compare ({{ compare.ids.length }})</button>
++      </div>
+       <div v-if="failed" class="error-state" role="alert" data-testid="load-error">
+         <p>Couldn't load gear.</p>
+         <button type="button" class="secondary" @click="load">Retry</button>
+diff --git a/src/views/CompareView.vue b/src/views/CompareView.vue
+new file mode 100644
+index 0000000..e654d5f
+--- /dev/null
++++ b/src/views/CompareView.vue
+@@ -0,0 +1,69 @@
++<script setup lang="ts">
++import { ref, watchEffect } from 'vue';
++import { useRoute, useRouter } from 'vue-router';
++import { compareGear } from '../api';
++import { compare } from '../compare';
++import { addToSelection } from '../selection';
++import { showToast } from '../toast';
++import type { Comparison, Gear } from '../types';
++
++const route = useRoute();
++const router = useRouter();
++const data = ref<Comparison | null>(null);
++const failed = ref(false);
++
++watchEffect(async () => {
++  failed.value = false;
++  try {
++    data.value = await compareGear(String(route.query.ids ?? '').split(',').filter(Boolean));
++  } catch {
++    failed.value = true;
++  }
++});
++
++function choose(g: Gear) {
++  addToSelection(g, 1);
++  compare.ids = [];
++  showToast(`${g.name} added to selection`);
++  router.push('/');
++}
++</script>
++
++<template>
++  <main class="compare">
++    <RouterLink to="/" class="link">← Back to catalog</RouterLink>
++    <h1>Compare gear</h1>
++    <p v-if="failed" role="alert">Couldn't compare these items. Pick 2 or 3 items in the catalog.</p>
++    <table v-else-if="data" class="compare-table" data-testid="compare-table">
++      <thead>
++        <tr>
++          <th scope="col"><span class="sr-only">Property</span></th>
++          <th v-for="g in data.items" :key="g.id" scope="col" :data-testid="`compare-col-${g.id}`">
++            <img :src="g.image" alt="" width="120" height="120">
++            <span class="compare-name">{{ g.name }}</span>
++          </th>
++        </tr>
++      </thead>
++      <tbody>
++        <tr>
++          <th scope="row">Price</th>
++          <td v-for="g in data.items" :key="g.id" class="compare-price">{{ g.pricePerDay }} / day</td>
++        </tr>
++        <tr>
++          <th scope="row">Availability</th>
++          <td v-for="g in data.items" :key="g.id">{{ g.available ? 'Available' : 'Booked' }}</td>
++        </tr>
++        <tr v-for="k in data.specKeys" :key="k">
++          <th scope="row" class="cap">{{ k }}</th>
++          <td v-for="g in data.items" :key="g.id">{{ g.specs[k] ?? '—' }}</td>
++        </tr>
++        <tr>
++          <th scope="row"><span class="sr-only">Choose</span></th>
++          <td v-for="g in data.items" :key="g.id">
++            <button type="button" class="primary" :data-testid="`choose-${g.id}`" @click="choose(g)">Choose this</button>
++          </td>
++        </tr>
++      </tbody>
++    </table>
++  </main>
++</template>

@@ -1,0 +1,374 @@
+diff --git a/README.md b/README.md
+index 588522a..1fe17d2 100644
+--- a/README.md
++++ b/README.md
+@@ -32,6 +32,10 @@ npm run build    # type check + production build
+ 9. Save "Studio shoot · day 1" (`/selections/sel-101`).
+ 10. Reload: the saved selection is still there.
+ 
++## Route C: kit by days
++
++Open "Kit templates" (`/kits`, `GET /api/kits`), use a template, adjust the shoot days (1-7) and save the kit (`POST /api/selections` with `days`).
++
+ ## API
+ 
+ | Method | Path |
+diff --git a/e2e/route-c.spec.ts b/e2e/route-c.spec.ts
+new file mode 100644
+index 0000000..463161a
+--- /dev/null
++++ b/e2e/route-c.spec.ts
+@@ -0,0 +1,40 @@
++// Route C (kit by days): kit template, adjust shoot days, recalculated total, save.
++import { expect, test } from '@playwright/test';
++
++test('route C: interview kit for a 3-day shoot', async ({ page }) => {
++  await page.goto('/');
++  await page.getByTestId('nav-kits').click();
++  await expect(page).toHaveURL(/\/kits$/);
++  await expect(page.getByTestId('kit-kit-interview')).toContainText('5 items · 248 / day');
++
++  await page.getByTestId('use-kit-interview').click();
++  const editor = page.getByTestId('kit-editor');
++  await expect(editor.locator('[data-testid^=kit-line-]')).toHaveCount(5);
++  await expect(page.getByTestId('kit-total')).toHaveText('248');
++
++  await page.getByTestId('days-plus').click();
++  await page.getByTestId('days-plus').click();
++  await expect(page.getByTestId('days')).toHaveText('3');
++  await expect(page.getByTestId('kit-total')).toHaveText('744');
++
++  await page.getByTestId('kit-name').fill('Interview · Monday');
++  const post = page.waitForResponse((r) => r.url().endsWith('/api/selections') && r.request().method() === 'POST');
++  await page.getByTestId('save-kit').click();
++  const response = await post;
++  expect(response.status()).toBe(201);
++  expect(response.request().postDataJSON()).toMatchObject({ days: 3 });
++  await expect(page.getByTestId('toast')).toHaveText('Kit saved');
++  await expect(page).toHaveURL(/\/selections\/sel-\d+$/); // ids depend on earlier tests in the run
++
++  await page.reload();
++  await expect(page.getByTestId('saved-name')).toHaveText('Interview · Monday');
++  await expect(page.getByTestId('saved-total-days')).toHaveText('744');
++});
++
++test('route C: the kit name is required', async ({ page }) => {
++  await page.goto('/kits');
++  await page.getByTestId('use-kit-run-and-gun').click();
++  await page.getByTestId('save-kit').click();
++  await expect(page.locator('#kit-name-error')).toHaveText('Give the kit a name.');
++  await expect(page).toHaveURL(/\/kits$/);
++});
+diff --git a/seed/seed.json b/seed/seed.json
+index 2b97c9c..b8ca517 100644
+--- a/seed/seed.json
++++ b/seed/seed.json
+@@ -32,5 +32,13 @@
+     { "id": "g-023", "name": "Ironpod Gimbal Pro", "category": "support", "pricePerDay": 42, "available": false, "image": "/img/g-023.svg", "specs": { "max load": "4.5 kg", "battery": "12 h", "weight": "1.4 kg" } },
+     { "id": "g-024", "name": "Ironpod Lens Cleaning Kit", "category": "support", "pricePerDay": 6, "available": true, "image": "/img/g-024.svg", "specs": { "items": "7", "case": "Zip pouch", "weight": "200 g" } }
+   ],
++  "kits": [
++    { "id": "kit-interview", "name": "Interview kit", "description": "Two-light talking head with wireless sound.",
++      "lines": [{ "gearId": "g-002", "quantity": 1 }, { "gearId": "g-007", "quantity": 1 }, { "gearId": "g-011", "quantity": 2 }, { "gearId": "g-017", "quantity": 1 }, { "gearId": "g-021", "quantity": 1 }] },
++    { "id": "kit-product", "name": "Product shot kit", "description": "Macro detail on a slider with soft light.",
++      "lines": [{ "gearId": "g-001", "quantity": 1 }, { "gearId": "g-010", "quantity": 1 }, { "gearId": "g-014", "quantity": 2 }, { "gearId": "g-022", "quantity": 1 }] },
++    { "id": "kit-run-and-gun", "name": "Run-and-gun kit", "description": "Light, fast and handheld.",
++      "lines": [{ "gearId": "g-005", "quantity": 1 }, { "gearId": "g-016", "quantity": 1 }, { "gearId": "g-020", "quantity": 1 }] }
++  ],
+   "selections": []
+ }
+diff --git a/server/index.mjs b/server/index.mjs
+index ee55989..fbfcd3a 100644
+--- a/server/index.mjs
++++ b/server/index.mjs
+@@ -22,6 +22,7 @@ const server = createServer(async (req, res) => {
+   const [, resource, id] = parts;
+ 
+   if (req.method === 'GET' && resource === 'categories' && !id) return send(res, 200, state.categories);
++  if (req.method === 'GET' && resource === 'kits' && !id) return send(res, 200, state.kits);
+   if (req.method === 'GET' && resource === 'gear' && !id) {
+     return send(res, 200, filterGear(state.gear, Object.fromEntries(url.searchParams)));
+   }
+diff --git a/server/store.mjs b/server/store.mjs
+index dae859f..c96dff1 100644
+--- a/server/store.mjs
++++ b/server/store.mjs
+@@ -32,13 +32,15 @@ export function filterGear(gear, { q = '', category = '', maxPrice = '', availab
+ export function createSelection(state, body) {
+   const name = typeof body?.name === 'string' ? body.name.trim() : '';
+   const lines = Array.isArray(body?.lines) ? body.lines : [];
++  const days = body?.days ?? 1;
+   if (!name) return { error: 'name is required' };
++  if (!Number.isInteger(days) || days < 1 || days > 7) return { error: 'days must be an integer from 1 to 7' };
+   if (!lines.length) return { error: 'at least one line is required' };
+   for (const l of lines) {
+     if (!state.gear.some((g) => g.id === l.gearId)) return { error: `unknown gear ${l.gearId}` };
+     if (!Number.isInteger(l.quantity) || l.quantity < 1) return { error: 'quantity must be a positive integer' };
+   }
+   const id = `sel-${101 + state.selections.length}`;
+-  state.selections.push({ id, name, lines: lines.map(({ gearId, quantity }) => ({ gearId, quantity })) });
++  state.selections.push({ id, name, days, lines: lines.map(({ gearId, quantity }) => ({ gearId, quantity })) });
+   return { id };
+ }
+diff --git a/server/store.test.mjs b/server/store.test.mjs
+index 86cd7b7..3af1d2b 100644
+--- a/server/store.test.mjs
++++ b/server/store.test.mjs
+@@ -31,4 +31,16 @@ describe('createSelection', () => {
+     expect(createSelection(state, { name: 'A', lines: [{ gearId: 'g-007', quantity: 0 }] }).error).toBeTruthy();
+     expect(state.selections).toHaveLength(0);
+   });
++  it('stores shoot days (route C), 1 by default, rejecting values outside 1-7', () => {
++    const state = seed();
++    const lines = [{ gearId: 'g-007', quantity: 2 }];
++    createSelection(state, { name: 'A', lines, days: 3 });
++    createSelection(state, { name: 'B', lines });
++    expect(state.selections.map((s) => s.days)).toEqual([3, 1]);
++    expect(createSelection(state, { name: 'C', lines, days: 0 }).error).toBeTruthy();
++  });
++  it('seeds kits whose lines reference existing gear', () => {
++    const state = seed();
++    for (const k of state.kits) for (const l of k.lines) expect(state.gear.some((g) => g.id === l.gearId)).toBe(true);
++  });
+ });
+diff --git a/src/App.vue b/src/App.vue
+index 4aa5d04..31b8bcb 100644
+--- a/src/App.vue
++++ b/src/App.vue
+@@ -6,6 +6,7 @@ import Toast from './components/Toast.vue';
+   <header class="topbar">
+     <RouterLink to="/" class="brand">Gear Catalog</RouterLink>
+     <span class="tagline">Production gear for your next shoot</span>
++    <nav class="nav"><RouterLink to="/">Catalog</RouterLink><RouterLink to="/kits" data-testid="nav-kits">Kit templates</RouterLink></nav>
+   </header>
+   <RouterView />
+   <Toast />
+diff --git a/src/api.ts b/src/api.ts
+index 0beba3d..d417134 100644
+--- a/src/api.ts
++++ b/src/api.ts
+@@ -1,5 +1,5 @@
+ // Every network call of the app lives here (doc 01 §0.3): fetch to relative /api paths.
+-import type { Category, Gear, GearQuery, Selection, SelectionLine } from './types';
++import type { Category, Gear, GearQuery, Kit, Selection, SelectionLine } from './types';
+ 
+ async function request<T>(path: string, init?: RequestInit): Promise<T> {
+   const res = await fetch(path, init);
+@@ -25,11 +25,15 @@ export function getGear(id: string): Promise<Gear> {
+   return request(`/api/gear/${encodeURIComponent(id)}`);
+ }
+ 
+-export function saveSelection(name: string, lines: SelectionLine[]): Promise<{ id: string }> {
++export function getKits(): Promise<Kit[]> {
++  return request('/api/kits');
++}
++
++export function saveSelection(name: string, lines: SelectionLine[], days = 1): Promise<{ id: string }> {
+   return request('/api/selections', {
+     method: 'POST',
+     headers: { 'content-type': 'application/json' },
+-    body: JSON.stringify({ name, lines }),
++    body: JSON.stringify({ name, lines, days }),
+   });
+ }
+ 
+diff --git a/src/main.ts b/src/main.ts
+index e5e1092..a76e971 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -6,6 +6,7 @@ import { createRouter, createWebHistory } from 'vue-router';
+ import App from './App.vue';
+ import CatalogView from './views/CatalogView.vue';
+ import SavedSelectionsView from './views/SavedSelectionsView.vue';
++import KitsView from './views/KitsView.vue';
+ import './style.css';
+ 
+ const router = createRouter({
+@@ -13,6 +14,7 @@ const router = createRouter({
+   routes: [
+     { path: '/', component: CatalogView },
+     { path: '/selections/:id', component: SavedSelectionsView, props: true },
++    { path: '/kits', component: KitsView },
+   ],
+ });
+ 
+diff --git a/src/pricing.test.ts b/src/pricing.test.ts
+new file mode 100644
+index 0000000..e4ba351
+--- /dev/null
++++ b/src/pricing.test.ts
+@@ -0,0 +1,9 @@
++import { describe, expect, it } from 'vitest';
++import { kitTotal } from './pricing';
++
++describe('kitTotal', () => {
++  it('multiplies the daily price by the shoot days', () => {
++    expect(kitTotal(248, 1)).toBe(248);
++    expect(kitTotal(248, 3)).toBe(744);
++  });
++});
+diff --git a/src/pricing.ts b/src/pricing.ts
+new file mode 100644
+index 0000000..74ba8a4
+--- /dev/null
++++ b/src/pricing.ts
+@@ -0,0 +1,6 @@
++// Kit price for a shoot of N days (route C).
++export const MAX_DAYS = 7;
++
++export function kitTotal(perDay: number, days: number): number {
++  return perDay * days;
++}
+diff --git a/src/style.css b/src/style.css
+index ec67ac2..5841195 100644
+--- a/src/style.css
++++ b/src/style.css
+@@ -84,6 +84,19 @@ button:disabled { cursor: not-allowed; }
+ .stepper button { border: 0; background: none; width: 40px; height: 42px; font-size: 20px; }
+ .stepper output { min-width: 28px; text-align: center; font-weight: 600; }
+ 
++.nav { margin-left: auto; display: flex; gap: 18px; }
++.nav a { color: var(--ink-2); text-decoration: none; font-weight: 600; font-size: 15px; }
++.nav a.router-link-exact-active { color: var(--accent); text-decoration: underline; text-underline-offset: 6px; }
++.kits { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 28px; padding: 28px 32px; align-items: start; }
++.kits h1 { margin: 0 0 16px; }
++.kit-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
++.kit-card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; display: grid; gap: 6px; align-content: start; }
++.kit-card.chosen { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
++.kit-card h2 { margin: 0; font-size: 18px; }
++.kit-card p { margin: 0; }
++.kit-meta { font-weight: 600; color: var(--ink-2); }
++.kit-card .secondary { justify-self: start; margin-top: 8px; }
++.days { display: flex; justify-content: space-between; align-items: center; font-size: 14px; font-weight: 600; color: var(--ink-2); margin-bottom: 4px; }
+ .saved { max-width: 720px; margin: 0 auto; padding: 32px; }
+ .saved h1 { margin: 20px 0 4px; }
+ .saved .lines img { border-radius: 8px; }
+diff --git a/src/types.ts b/src/types.ts
+index d7a8641..d17f4d5 100644
+--- a/src/types.ts
++++ b/src/types.ts
+@@ -14,4 +14,6 @@ export interface GearQuery { q: string; categories: string[]; maxPrice: number |
+ 
+ export interface SelectionLine { gearId: string; quantity: number }
+ 
+-export interface Selection { id: string; name: string; lines: SelectionLine[] }
++export interface Selection { id: string; name: string; days: number; lines: SelectionLine[] }
++
++export interface Kit { id: string; name: string; description: string; lines: SelectionLine[] }
+diff --git a/src/views/KitsView.vue b/src/views/KitsView.vue
+new file mode 100644
+index 0000000..14b7486
+--- /dev/null
++++ b/src/views/KitsView.vue
+@@ -0,0 +1,91 @@
++<script setup lang="ts">
++import { computed, onMounted, ref } from 'vue';
++import { useRouter } from 'vue-router';
++import { getGear, getKits, saveSelection } from '../api';
++import { kitTotal, MAX_DAYS } from '../pricing';
++import { showToast } from '../toast';
++import type { Gear, Kit } from '../types';
++
++const router = useRouter();
++const kits = ref<Kit[]>([]);
++const gear = ref<Record<string, Gear>>({});
++const chosen = ref<Kit | null>(null);
++const days = ref(1);
++const name = ref('');
++const touched = ref(false);
++const error = ref('');
++
++const perDay = (k: Kit) => k.lines.reduce((sum, l) => sum + (gear.value[l.gearId]?.pricePerDay ?? 0) * l.quantity, 0);
++const total = computed(() => (chosen.value ? kitTotal(perDay(chosen.value), days.value) : 0));
++const nameError = computed(() => (touched.value && !name.value.trim() ? 'Give the kit a name.' : ''));
++
++onMounted(async () => {
++  kits.value = await getKits();
++  const ids = [...new Set(kits.value.flatMap((k) => k.lines.map((l) => l.gearId)))];
++  gear.value = Object.fromEntries((await Promise.all(ids.map(getGear))).map((g) => [g.id, g]));
++});
++
++function use(k: Kit) {
++  chosen.value = k;
++  days.value = 1;
++  name.value = '';
++  touched.value = false;
++}
++
++async function save() {
++  touched.value = true;
++  if (!chosen.value || !name.value.trim()) return;
++  error.value = '';
++  try {
++    const { id } = await saveSelection(name.value.trim(), chosen.value.lines, days.value);
++    showToast('Kit saved');
++    router.push(`/selections/${id}`);
++  } catch {
++    error.value = "Couldn't save the kit. Try again.";
++  }
++}
++</script>
++
++<template>
++  <main class="kits">
++    <section aria-label="Kit templates">
++      <h1>Kit templates</h1>
++      <ul class="kit-list">
++        <li v-for="k in kits" :key="k.id" class="kit-card" :class="{ chosen: chosen?.id === k.id }" :data-testid="`kit-${k.id}`">
++          <h2>{{ k.name }}</h2>
++          <p class="muted">{{ k.description }}</p>
++          <p class="kit-meta">{{ k.lines.length }} items · {{ perDay(k) }} / day</p>
++          <button type="button" class="secondary" :data-testid="`use-${k.id}`" @click="use(k)">Use this kit</button>
++        </li>
++      </ul>
++    </section>
++    <aside v-if="chosen" class="panel" aria-label="Kit" data-testid="kit-editor">
++      <h2>{{ chosen.name }}</h2>
++      <ul class="lines">
++        <li v-for="l in chosen.lines" :key="l.gearId" :data-testid="`kit-line-${l.gearId}`">
++          <span class="line-name">{{ gear[l.gearId]?.name }}</span>
++          <span class="line-qty">× {{ l.quantity }}</span>
++          <span class="line-sub">{{ (gear[l.gearId]?.pricePerDay ?? 0) * l.quantity }}</span>
++        </li>
++      </ul>
++      <p class="total">Per day <strong data-testid="kit-per-day">{{ perDay(chosen) }} / day</strong></p>
++      <div class="days" role="group" aria-label="Shoot days">
++        <span>Shoot days</span>
++        <div class="stepper">
++          <button type="button" aria-label="Fewer days" :disabled="days <= 1" data-testid="days-minus" @click="days--">−</button>
++          <output data-testid="days">{{ days }}</output>
++          <button type="button" aria-label="More days" :disabled="days >= MAX_DAYS" data-testid="days-plus" @click="days++">+</button>
++        </div>
++      </div>
++      <p class="total">Total for {{ days }} {{ days === 1 ? 'day' : 'days' }} <strong data-testid="kit-total">{{ total }}</strong></p>
++      <form class="save" novalidate @submit.prevent="save">
++        <label for="kit-name">Kit name</label>
++        <input id="kit-name" v-model="name" type="text" :aria-invalid="!!nameError" aria-describedby="kit-name-error"
++          data-testid="kit-name" @blur="touched = true">
++        <p id="kit-name-error" class="field-error">{{ nameError }}</p>
++        <button type="submit" class="primary" data-testid="save-kit">Save kit</button>
++        <p v-if="error" class="field-error" role="alert">{{ error }}</p>
++      </form>
++    </aside>
++  </main>
++</template>
+diff --git a/src/views/SavedSelectionsView.vue b/src/views/SavedSelectionsView.vue
+index be574c9..3e41851 100644
+--- a/src/views/SavedSelectionsView.vue
++++ b/src/views/SavedSelectionsView.vue
+@@ -1,6 +1,7 @@
+ <script setup lang="ts">
+ import { computed, ref, watchEffect } from 'vue';
+ import { getGear, getSelection } from '../api';
++import { kitTotal } from '../pricing';
+ import type { Gear, Selection } from '../types';
+ 
+ const props = defineProps<{ id: string }>();
+@@ -39,6 +40,7 @@ const total = computed(() => sel.value?.lines.reduce((sum, l) => sum + (gear.val
+         </li>
+       </ul>
+       <p class="total">Total <strong data-testid="saved-total">{{ total }} / day</strong></p>
++      <p class="total">Total for {{ sel.days }} {{ sel.days === 1 ? 'day' : 'days' }} <strong data-testid="saved-total-days">{{ kitTotal(total, sel.days) }}</strong></p>
+     </template>
+   </main>
+ </template>

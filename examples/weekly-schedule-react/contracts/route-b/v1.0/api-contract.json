@@ -1,0 +1,156 @@
+{
+  "format": "ekorin.api-contract/1",
+  "source": "manual",
+  "sourceCommit": null,
+  "approved": false,
+  "approvedHash": null,
+  "baseUrl": "/api",
+  "seed": "seed.json",
+  "endpoints": [
+    {
+      "id": "list-subjects",
+      "method": "GET",
+      "path": "/subjects",
+      "effect": {
+        "kind": "list",
+        "collection": "subjects",
+        "key": "code"
+      }
+    },
+    {
+      "id": "get-student",
+      "method": "GET",
+      "path": "/students/:id",
+      "effect": {
+        "kind": "get",
+        "collection": "students"
+      }
+    },
+    {
+      "id": "put-student",
+      "method": "PUT",
+      "path": "/students/:id",
+      "effect": {
+        "kind": "upsert",
+        "collection": "students"
+      },
+      "request": {
+        "example": {
+          "id": "A01-2391",
+          "name": "Theo Kasai",
+          "program": "Industrial Design",
+          "email": "theo.kasai@valcourt.example"
+        }
+      }
+    },
+    {
+      "id": "get-schedule",
+      "method": "GET",
+      "path": "/schedules/:id",
+      "effect": {
+        "kind": "get",
+        "collection": "schedules"
+      }
+    },
+    {
+      "id": "put-schedule",
+      "method": "PUT",
+      "path": "/schedules/:id",
+      "effect": {
+        "kind": "upsert",
+        "collection": "schedules"
+      },
+      "request": {
+        "example": {
+          "studentId": "A01-2391",
+          "choices": [
+            {
+              "subject": "MAT-101",
+              "group": "A"
+            }
+          ]
+        }
+      },
+      "cases": [
+        {
+          "id": "clash",
+          "when": {
+            "body": {
+              "choices": [
+                {
+                  "subject": "MAT-101",
+                  "group": "A"
+                },
+                {
+                  "subject": "PHY-110",
+                  "group": "B"
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 409,
+            "example": {
+              "error": "groups overlap",
+              "conflicts": [
+                "MAT-101-A / PHY-110-B"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "suggest",
+      "method": "POST",
+      "path": "/suggestions",
+      "effect": {
+        "kind": "fixed"
+      },
+      "request": {
+        "example": {
+          "subjects": [
+            "MAT-101"
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "example": {
+          "choices": [
+            {
+              "subject": "MAT-101",
+              "group": "A"
+            },
+            {
+              "subject": "PHY-110",
+              "group": "A"
+            },
+            {
+              "subject": "HIS-205",
+              "group": "A"
+            }
+          ]
+        }
+      },
+      "cases": [
+        {
+          "id": "nothing-fits",
+          "when": {
+            "body": {
+              "subjects": [
+                "NOPE-1"
+              ]
+            }
+          },
+          "response": {
+            "status": 422,
+            "example": {
+              "error": "no clash-free combination"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

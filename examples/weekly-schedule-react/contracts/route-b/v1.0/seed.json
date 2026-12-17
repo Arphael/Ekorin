@@ -1,0 +1,419 @@
+{
+  "collections": {
+    "subjects": [
+      {
+        "code": "MAT-101",
+        "name": "Calculus I",
+        "credits": 6,
+        "groups": [
+          {
+            "id": "A",
+            "slots": [
+              {
+                "day": "tue",
+                "start": "09:00",
+                "end": "10:30"
+              },
+              {
+                "day": "thu",
+                "start": "09:00",
+                "end": "10:30"
+              }
+            ]
+          },
+          {
+            "id": "B",
+            "slots": [
+              {
+                "day": "mon",
+                "start": "16:00",
+                "end": "17:30"
+              },
+              {
+                "day": "wed",
+                "start": "16:00",
+                "end": "17:30"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "code": "PHY-110",
+        "name": "Physics for Designers",
+        "credits": 6,
+        "groups": [
+          {
+            "id": "A",
+            "slots": [
+              {
+                "day": "mon",
+                "start": "07:00",
+                "end": "08:30"
+              },
+              {
+                "day": "wed",
+                "start": "07:00",
+                "end": "08:30"
+              }
+            ]
+          },
+          {
+            "id": "B",
+            "slots": [
+              {
+                "day": "tue",
+                "start": "09:00",
+                "end": "10:30"
+              },
+              {
+                "day": "fri",
+                "start": "12:00",
+                "end": "13:30"
+              }
+            ]
+          },
+          {
+            "id": "C",
+            "slots": [
+              {
+                "day": "mon",
+                "start": "11:00",
+                "end": "12:30"
+              },
+              {
+                "day": "wed",
+                "start": "11:00",
+                "end": "12:30"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "code": "HIS-205",
+        "name": "History of Design",
+        "credits": 6,
+        "groups": [
+          {
+            "id": "A",
+            "slots": [
+              {
+                "day": "tue",
+                "start": "15:00",
+                "end": "16:30"
+              },
+              {
+                "day": "thu",
+                "start": "15:00",
+                "end": "16:30"
+              }
+            ]
+          },
+          {
+            "id": "B",
+            "slots": [
+              {
+                "day": "mon",
+                "start": "09:00",
+                "end": "10:30"
+              },
+              {
+                "day": "wed",
+                "start": "09:00",
+                "end": "10:30"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "code": "DES-120",
+        "name": "Drawing Studio",
+        "credits": 8,
+        "groups": [
+          {
+            "id": "A",
+            "slots": [
+              {
+                "day": "mon",
+                "start": "13:00",
+                "end": "16:00"
+              }
+            ]
+          },
+          {
+            "id": "B",
+            "slots": [
+              {
+                "day": "fri",
+                "start": "09:00",
+                "end": "12:00"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "code": "DES-210",
+        "name": "Materials and Processes",
+        "credits": 6,
+        "groups": [
+          {
+            "id": "A",
+            "slots": [
+              {
+                "day": "tue",
+                "start": "11:00",
+                "end": "12:30"
+              },
+              {
+                "day": "thu",
+                "start": "11:00",
+                "end": "12:30"
+              }
+            ]
+          },
+          {
+            "id": "B",
+            "slots": [
+              {
+                "day": "wed",
+                "start": "18:00",
+                "end": "21:00"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "code": "ERG-150",
+        "name": "Ergonomics",
+        "credits": 4,
+        "groups": [
+          {
+            "id": "A",
+            "slots": [
+              {
+                "day": "wed",
+                "start": "13:00",
+                "end": "15:00"
+              }
+            ]
+          },
+          {
+            "id": "B",
+            "slots": [
+              {
+                "day": "thu",
+                "start": "17:00",
+                "end": "19:00"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "code": "CAD-130",
+        "name": "Digital Modeling",
+        "credits": 6,
+        "groups": [
+          {
+            "id": "A",
+            "slots": [
+              {
+                "day": "tue",
+                "start": "13:00",
+                "end": "14:30"
+              },
+              {
+                "day": "thu",
+                "start": "13:00",
+                "end": "14:30"
+              }
+            ]
+          },
+          {
+            "id": "B",
+            "slots": [
+              {
+                "day": "mon",
+                "start": "18:00",
+                "end": "19:30"
+              },
+              {
+                "day": "wed",
+                "start": "18:00",
+                "end": "19:30"
+              }
+            ]
+          },
+          {
+            "id": "C",
+            "slots": [
+              {
+                "day": "fri",
+                "start": "14:00",
+                "end": "17:00"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "code": "ENG-101",
+        "name": "Academic Writing",
+        "credits": 4,
+        "groups": [
+          {
+            "id": "A",
+            "slots": [
+              {
+                "day": "fri",
+                "start": "07:00",
+                "end": "09:00"
+              }
+            ]
+          },
+          {
+            "id": "B",
+            "slots": [
+              {
+                "day": "tue",
+                "start": "17:00",
+                "end": "19:00"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "code": "STA-140",
+        "name": "Statistics",
+        "credits": 6,
+        "groups": [
+          {
+            "id": "A",
+            "slots": [
+              {
+                "day": "mon",
+                "start": "09:00",
+                "end": "10:30"
+              },
+              {
+                "day": "wed",
+                "start": "09:00",
+                "end": "10:30"
+              }
+            ]
+          },
+          {
+            "id": "B",
+            "slots": [
+              {
+                "day": "tue",
+                "start": "07:00",
+                "end": "08:30"
+              },
+              {
+                "day": "thu",
+                "start": "07:00",
+                "end": "08:30"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "code": "MKT-220",
+        "name": "Product Strategy",
+        "credits": 4,
+        "groups": [
+          {
+            "id": "A",
+            "slots": [
+              {
+                "day": "thu",
+                "start": "19:00",
+                "end": "21:00"
+              }
+            ]
+          },
+          {
+            "id": "B",
+            "slots": [
+              {
+                "day": "fri",
+                "start": "17:00",
+                "end": "19:00"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "code": "PHO-115",
+        "name": "Photography Basics",
+        "credits": 4,
+        "groups": [
+          {
+            "id": "A",
+            "slots": [
+              {
+                "day": "mon",
+                "start": "19:30",
+                "end": "21:00"
+              }
+            ]
+          },
+          {
+            "id": "B",
+            "slots": [
+              {
+                "day": "wed",
+                "start": "15:00",
+                "end": "17:00"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "code": "SUS-230",
+        "name": "Sustainable Design",
+        "credits": 4,
+        "groups": [
+          {
+            "id": "A",
+            "slots": [
+              {
+                "day": "fri",
+                "start": "12:00",
+                "end": "14:00"
+              }
+            ]
+          },
+          {
+            "id": "B",
+            "slots": [
+              {
+                "day": "tue",
+                "start": "19:00",
+                "end": "21:00"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "students": [
+      {
+        "id": "A01-1187",
+        "name": "Mara Velde",
+        "program": "Architecture",
+        "email": "mara.velde@valcourt.example"
+      }
+    ],
+    "schedules": []
+  }
+}

@@ -1,0 +1,151 @@
+diff --git a/README.md b/README.md
+index ab26a1e..458b056 100644
+--- a/README.md
++++ b/README.md
+@@ -33,6 +33,10 @@ npm run build    # type check + production build
+ 
+ Clash detection lives in `src/conflicts.ts` (pure). The API imports the same file, so `PUT /api/schedules/:id` returns 409 for clashing groups.
+ 
++## Version 1.1 (route A)
++
++The clash banner offers "Switch to group C", which resolves the clash in one click (step 4).
++
+ ## API
+ 
+ | Method | Path |
+diff --git a/e2e/route-a.spec.ts b/e2e/route-a.spec.ts
+index 85b50be..b33b28e 100644
+--- a/e2e/route-a.spec.ts
++++ b/e2e/route-a.spec.ts
+@@ -24,8 +24,10 @@ test('route A: choose groups, resolve the clash, student, review and save', asyn
+   await expect(next).toBeDisabled();
+   await expect(page.getByTestId('next-reason')).toHaveText('Resolve the clash to continue.');
+ 
+-  // 4. Switch PHY-110 to group C -> clash resolved
+-  await page.getByTestId('group-PHY-110-C').check();
++  // 4. v1.1: one click on "Switch to group C" -> clash resolved
++  await expect(page.getByTestId('switch-group')).toHaveText('Switch to group C');
++  await page.getByTestId('switch-group').click();
++  await expect(page.getByTestId('group-PHY-110-C')).toBeChecked();
+   await expect(banner).toHaveCount(0);
+   await expect(page.getByTestId('block-PHY-110-C-mon')).toBeVisible();
+ 
+diff --git a/src/components/ConflictBanner.tsx b/src/components/ConflictBanner.tsx
+index bf3ae70..a568ffa 100644
+--- a/src/components/ConflictBanner.tsx
++++ b/src/components/ConflictBanner.tsx
+@@ -1,11 +1,18 @@
+-import { describeConflict, type Conflict } from '../conflicts';
++import { describeConflict, type Choice, type Conflict } from '../conflicts';
+ 
+-export function ConflictBanner({ conflicts }: { conflicts: Conflict[] }) {
++export function ConflictBanner({ conflicts, suggestion, onSwitch }: {
++  conflicts: Conflict[]; suggestion: Choice | null; onSwitch: (c: Choice) => void;
++}) {
+   if (!conflicts.length) return null;
+   return (
+     <div className="banner" role="alert" data-testid="conflict-banner">
+       <strong>Schedule clash</strong>
+       {conflicts.map((c) => <p key={`${c.a}-${c.b}-${c.day}`}>{describeConflict(c)}</p>)}
++      {suggestion && (
++        <button type="button" className="banner-action" data-testid="switch-group" onClick={() => onSwitch(suggestion)}>
++          Switch to group {suggestion.group}
++        </button>
++      )}
+     </div>
+   );
+ }
+diff --git a/src/conflicts.test.ts b/src/conflicts.test.ts
+index 321fa92..bdd62af 100644
+--- a/src/conflicts.test.ts
++++ b/src/conflicts.test.ts
+@@ -1,6 +1,6 @@
+ import { readFileSync } from 'node:fs';
+ import { describe, expect, it } from 'vitest';
+-import { credits, describeConflict, findConflicts, type Subject } from './conflicts';
++import { credits, describeConflict, findConflicts, suggestSwitch, type Subject } from './conflicts';
+ 
+ const { subjects } = JSON.parse(readFileSync(new URL('../seed/seed.json', import.meta.url), 'utf8')) as { subjects: Subject[] };
+ 
+@@ -25,6 +25,19 @@ describe('findConflicts (doc 01 §2.3-2.4)', () => {
+     ];
+     expect(findConflicts(custom, [{ subject: 'X', group: 'A' }, { subject: 'Y', group: 'A' }])[0]).toMatchObject({ start: '10:15', end: '11:00' });
+   });
++  it('suggests switching PHY-110 to group C (v1.1), trying later groups first', () => {
++    const choices = [{ subject: 'MAT-101', group: 'A' }, { subject: 'PHY-110', group: 'B' }];
++    const [conflict] = findConflicts(subjects, choices);
++    expect(suggestSwitch(subjects, choices, conflict)).toEqual({ subject: 'PHY-110', group: 'C' });
++  });
++  it('suggests nothing when no group of the subject removes the clash', () => {
++    const custom: Subject[] = [
++      { code: 'X', name: 'X', credits: 1, groups: [{ id: 'A', slots: [{ day: 'mon', start: '09:00', end: '10:00' }] }] },
++      { code: 'Y', name: 'Y', credits: 1, groups: [{ id: 'A', slots: [{ day: 'mon', start: '09:00', end: '10:00' }] }, { id: 'B', slots: [{ day: 'mon', start: '09:30', end: '10:30' }] }] },
++    ];
++    const choices = [{ subject: 'X', group: 'A' }, { subject: 'Y', group: 'A' }];
++    expect(suggestSwitch(custom, choices, findConflicts(custom, choices)[0])).toBeNull();
++  });
+   it('does not flag slots that only touch', () => {
+     const custom: Subject[] = [
+       { code: 'X', name: 'X', credits: 1, groups: [{ id: 'A', slots: [{ day: 'mon', start: '09:00', end: '10:00' }] }] },
+diff --git a/src/conflicts.ts b/src/conflicts.ts
+index 70741c7..38b2350 100644
+--- a/src/conflicts.ts
++++ b/src/conflicts.ts
+@@ -47,6 +47,22 @@ export function findConflicts(subjects: Subject[], choices: Choice[]): Conflict[
+ 
+ export const describeConflict = (c: Conflict) => `${c.a} overlaps ${c.b} on ${DAY_LABEL[c.day]} ${c.start}-${c.end}`;
+ 
++/**
++ * v1.1: a group of the second subject in the clash that removes every clash, or null.
++ * Groups after the current one are tried first, in order, then the earlier ones.
++ */
++export function suggestSwitch(subjects: Subject[], choices: Choice[], conflict: Conflict): Choice | null {
++  const target = choices.find((c) => groupCode(c) === conflict.b);
++  const groups = subjects.find((s) => s.code === target?.subject)?.groups ?? [];
++  if (!target) return null;
++  const i = groups.findIndex((g) => g.id === target.group);
++  for (const g of [...groups.slice(i + 1), ...groups.slice(0, i)]) {
++    const next = choices.map((c) => (c === target ? { subject: c.subject, group: g.id } : c));
++    if (!findConflicts(subjects, next).length) return { subject: target.subject, group: g.id };
++  }
++  return null;
++}
++
+ export function credits(subjects: Subject[], choices: Choice[]): number {
+   return choices.reduce((sum, c) => sum + (subjects.find((s) => s.code === c.subject)?.credits ?? 0), 0);
+ }
+diff --git a/src/style.css b/src/style.css
+index 76501ca..8fe1221 100644
+--- a/src/style.css
++++ b/src/style.css
+@@ -34,6 +34,7 @@ h1 { margin: 0; font-size: 28px; }
+ .banner { background: var(--danger-bg); border: 2px solid var(--danger); border-radius: var(--radius); padding: 14px 16px; color: var(--danger); }
+ .banner strong { display: block; font-size: 15px; margin-bottom: 4px; }
+ .banner p { margin: 0; font-size: 17px; font-weight: 600; color: #7f1d1d; }
++.banner-action { margin-top: 10px; background: var(--danger); color: #fff; border: 0; border-radius: 8px; padding: 9px 16px; font-weight: 600; }
+ 
+ .week { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; }
+ .week-head, .week-body { display: grid; grid-template-columns: 44px repeat(5, 1fr); gap: 6px; }
+diff --git a/src/views/BuildView.tsx b/src/views/BuildView.tsx
+index 01145b0..370782a 100644
+--- a/src/views/BuildView.tsx
++++ b/src/views/BuildView.tsx
+@@ -3,6 +3,7 @@ import { ConflictBanner } from '../components/ConflictBanner';
+ import { Stepper } from '../components/Stepper';
+ import { SubjectList } from '../components/SubjectList';
+ import { WeekGrid } from '../components/WeekGrid';
++import { suggestSwitch } from '../conflicts';
+ import { useWizard } from '../state';
+ 
+ export function BuildView() {
+@@ -14,7 +15,9 @@ export function BuildView() {
+       <Stepper current={0} />
+       <h1>Build your week</h1>
+       <p className="counter" data-testid="credit-counter">{n} {n === 1 ? 'subject' : 'subjects'} · {w.totalCredits} credits</p>
+-      <ConflictBanner conflicts={w.conflicts} />
++      <ConflictBanner conflicts={w.conflicts}
++        suggestion={w.conflicts.length ? suggestSwitch(w.subjects, w.choices, w.conflicts[0]) : null}
++        onSwitch={(c) => w.choose(c.subject, c.group)} />
+       <WeekGrid subjects={w.subjects} choices={w.choices} conflicts={w.conflicts} />
+       <div className="actions">
+         <button type="button" className="primary" disabled={!w.canContinue} aria-describedby="next-reason"

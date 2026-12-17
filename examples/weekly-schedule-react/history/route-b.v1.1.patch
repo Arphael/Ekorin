@@ -1,0 +1,160 @@
+diff --git a/README.md b/README.md
+index 1d1f17d..1c5a280 100644
+--- a/README.md
++++ b/README.md
+@@ -37,6 +37,10 @@ Clash detection lives in `src/conflicts.ts` (pure). The API imports the same fil
+ 
+ Choose subjects with any group, press "Suggest schedule" (`POST /api/suggestions`) to get a clash-free option, accept it and save.
+ 
++## Version 1.1 (route B)
++
++"Avoid classes before 9:00" makes the suggestion skip groups that start earlier (`avoidEarly` in `POST /api/suggestions`).
++
+ ## API
+ 
+ | Method | Path |
+diff --git a/e2e/route-b.spec.ts b/e2e/route-b.spec.ts
+index 173e878..4b69b5e 100644
+--- a/e2e/route-b.spec.ts
++++ b/e2e/route-b.spec.ts
+@@ -13,9 +13,14 @@ test('route B: suggest a clash-free schedule, accept and save', async ({ page })
+   expect((await post).status()).toBe(200);
+   await expect(page.getByTestId('suggestion')).toContainText('MAT-101-A · PHY-110-A · HIS-205-A');
+ 
++  // v1.1: avoid classes before 9:00 -> PHY-110 moves to group C
++  await page.getByTestId('avoid-early').check();
++  await page.getByTestId('suggest').click();
++  await expect(page.getByTestId('suggestion')).toContainText('MAT-101-A · PHY-110-C · HIS-205-A');
++
+   await page.getByTestId('accept-suggestion').click();
+   await expect(page.getByTestId('conflict-banner')).toHaveCount(0);
+-  await expect(page.getByTestId('group-PHY-110-A')).toBeChecked();
++  await expect(page.getByTestId('group-PHY-110-C')).toBeChecked();
+   await expect(page.getByTestId('credit-counter')).toHaveText('3 subjects · 18 credits');
+ 
+   await page.getByTestId('next').click();
+@@ -26,7 +31,7 @@ test('route B: suggest a clash-free schedule, accept and save', async ({ page })
+   await page.getByTestId('next').click();
+   await page.getByTestId('save-schedule').click();
+   await expect(page).toHaveURL(/\/schedules\/s-2391$/);
+-  await expect(page.getByTestId('summary-PHY-110-A')).toBeVisible();
++  await expect(page.getByTestId('summary-PHY-110-C')).toBeVisible();
+ });
+ 
+ test('route B: no suggestion when every combination clashes', async ({ request }) => {
+diff --git a/server/store.mjs b/server/store.mjs
+index 6949113..c87131e 100644
+--- a/server/store.mjs
++++ b/server/store.mjs
+@@ -36,7 +36,7 @@ export function putStudent(state, id, body) {
+ export function suggest(state, body) {
+   const codes = Array.isArray(body?.subjects) ? body.subjects : [];
+   if (!codes.length) return bad('subjects are required');
+-  const choices = suggestSchedule(state.subjects, codes);
++  const choices = suggestSchedule(state.subjects, codes, { avoidEarly: body.avoidEarly === true });
+   return choices ? { status: 200, body: { choices } } : { status: 422, body: { error: 'no clash-free combination' } };
+ }
+ 
+diff --git a/src/api.ts b/src/api.ts
+index 7d4f739..b61d1b7 100644
+--- a/src/api.ts
++++ b/src/api.ts
+@@ -26,8 +26,8 @@ export const getSchedule = (id: string) => request<Schedule>(`/api/schedules/${e
+ export const putSchedule = (id: string, studentId: string, choices: Choice[]) =>
+   request<Schedule>(`/api/schedules/${encodeURIComponent(id)}`, put({ studentId, choices }));
+ 
+-export const suggestSchedule = (subjects: string[]) =>
+-  request<{ choices: Choice[] }>('/api/suggestions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ subjects }) });
++export const suggestSchedule = (subjects: string[], avoidEarly: boolean) =>
++  request<{ choices: Choice[] }>('/api/suggestions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ subjects, avoidEarly }) });
+ 
+ /** Schedule id derived from the student id: A01-2391 -> s-2391. */
+ export const scheduleIdFor = (studentId: string) => `s-${studentId.split('-')[1]}`;
+diff --git a/src/components/SuggestPanel.tsx b/src/components/SuggestPanel.tsx
+index 5ca8e04..e8353b8 100644
+--- a/src/components/SuggestPanel.tsx
++++ b/src/components/SuggestPanel.tsx
+@@ -7,12 +7,13 @@ export function SuggestPanel({ subjects, onAccept }: { subjects: string[]; onAcc
+   const [suggestion, setSuggestion] = useState<Choice[] | null>(null);
+   const [error, setError] = useState('');
+   const [busy, setBusy] = useState(false);
++  const [avoidEarly, setAvoidEarly] = useState(false);
+ 
+   async function ask() {
+     setBusy(true);
+     setError('');
+     try {
+-      setSuggestion((await suggestSchedule(subjects)).choices);
++      setSuggestion((await suggestSchedule(subjects, avoidEarly)).choices);
+     } catch {
+       setSuggestion(null);
+       setError('No clash-free combination for these subjects.');
+@@ -23,7 +24,13 @@ export function SuggestPanel({ subjects, onAccept }: { subjects: string[]; onAcc
+ 
+   return (
+     <section className="suggest" aria-label="Suggest schedule">
+-      <button type="button" className="secondary" disabled={!subjects.length || busy} onClick={ask} data-testid="suggest">Suggest schedule</button>
++      <div className="suggest-row">
++        <button type="button" className="secondary" disabled={!subjects.length || busy} onClick={ask} data-testid="suggest">Suggest schedule</button>
++        <label className="check">
++          <input type="checkbox" checked={avoidEarly} onChange={(e) => setAvoidEarly(e.target.checked)} data-testid="avoid-early" />
++          Avoid classes before 9:00
++        </label>
++      </div>
+       {error && <p role="alert" className="error">{error}</p>}
+       {suggestion && (
+         <div className="suggestion" data-testid="suggestion">
+diff --git a/src/style.css b/src/style.css
+index 8d2e78b..69d6304 100644
+--- a/src/style.css
++++ b/src/style.css
+@@ -36,6 +36,9 @@ h1 { margin: 0; font-size: 28px; }
+ .banner p { margin: 0; font-size: 17px; font-weight: 600; color: #7f1d1d; }
+ 
+ .suggest { display: grid; gap: 10px; justify-items: start; }
++.suggest-row { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; }
++.check { display: flex; gap: 8px; align-items: center; font-size: 15px; }
++.check input { width: 18px; height: 18px; accent-color: var(--accent); margin: 0; }
+ .secondary { background: var(--card); border: 1px solid var(--accent); color: var(--accent); border-radius: 10px; padding: 11px 20px; font-weight: 600; }
+ .secondary:disabled { border-color: var(--line); color: var(--muted); }
+ .suggestion { width: 100%; background: #f0fdfa; border: 1px solid #99f6e4; border-radius: var(--radius); padding: 14px 16px; }
+diff --git a/src/suggest.test.ts b/src/suggest.test.ts
+index 47d809f..c3d34f9 100644
+--- a/src/suggest.test.ts
++++ b/src/suggest.test.ts
+@@ -11,6 +11,10 @@ describe('suggestSchedule (route B)', () => {
+     expect(s).toEqual([{ subject: 'MAT-101', group: 'A' }, { subject: 'PHY-110', group: 'A' }, { subject: 'HIS-205', group: 'A' }]);
+     expect(findConflicts(subjects, s!)).toEqual([]);
+   });
++  it('avoids classes before 9:00 when asked (v1.1)', () => {
++    expect(suggestSchedule(subjects, ['MAT-101', 'PHY-110', 'HIS-205'], { avoidEarly: true }))
++      .toEqual([{ subject: 'MAT-101', group: 'A' }, { subject: 'PHY-110', group: 'C' }, { subject: 'HIS-205', group: 'A' }]);
++  });
+   it('returns null for unknown subjects or when every combination clashes', () => {
+     expect(suggestSchedule(subjects, ['NOPE-1'])).toBeNull();
+     const custom: Subject[] = [
+diff --git a/src/suggest.ts b/src/suggest.ts
+index af640f1..e61c343 100644
+--- a/src/suggest.ts
++++ b/src/suggest.ts
+@@ -1,12 +1,17 @@
+ // Route B: a clash-free choice of groups for the given subjects (depth-first, groups in seed order).
+-import { findConflicts, type Choice, type Subject } from './conflicts.ts';
++import { findConflicts, toMinutes, type Choice, type Group, type Subject } from './conflicts.ts';
+ 
+-export function suggestSchedule(subjects: Subject[], codes: string[]): Choice[] | null {
++export interface SuggestOptions { avoidEarly?: boolean }
++// v1.1: "Avoid classes before 9:00" skips groups with any slot starting before 9:00.
++const EARLY = 9 * 60;
++const allowed = (g: Group, o: SuggestOptions) => !o.avoidEarly || g.slots.every((s) => toMinutes(s.start) >= EARLY);
++
++export function suggestSchedule(subjects: Subject[], codes: string[], options: SuggestOptions = {}): Choice[] | null {
+   const pool = codes.map((code) => subjects.find((s) => s.code === code));
+   if (pool.some((s) => !s)) return null;
+   const pick = (i: number, acc: Choice[]): Choice[] | null => {
+     if (i === pool.length) return acc;
+-    for (const g of pool[i]!.groups) {
++    for (const g of pool[i]!.groups.filter((x) => allowed(x, options))) {
+       const next = [...acc, { subject: pool[i]!.code, group: g.id }];
+       if (!findConflicts(subjects, next).length) {
+         const done = pick(i + 1, next);
