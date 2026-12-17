@@ -1,0 +1,24 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Ekorin prototype composition</title>
+<style>
+  html, body { margin: 0; width: 1080px; height: 1920px; overflow: hidden; background: #0d1117; }
+  #stage { position: relative; width: 1080px; height: 1920px; overflow: hidden; }
+  #proj { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  #proj iframe { display: block; border: 0; }
+  .slot { position: relative; }
+  .slot iframe.standby { position: absolute; left: 0; top: 0; visibility: hidden; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="proj">
+    <div class="slot"><iframe id="f-vue" src="/vue/index.html"></iframe><iframe class="standby" src="/vue/index.html"></iframe></div>
+    <div class="slot"><iframe id="f-react" src="/react/index.html"></iframe><iframe class="standby" src="/react/index.html"></iframe></div>
+  </div>
+</div>
+<script type="module" src="./runtime.js"></script>
+</body>
+</html>
