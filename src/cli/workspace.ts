@@ -10,16 +10,17 @@ export interface Io {
 }
 export class CliError extends Error {}
 
-// Commits never depend on the user's git config (handoff §8.1.b).
-const AUTHOR = { name: 'agent', email: 'agent@ekorin.local' };
-const env = {
+// Commits never depend on the user's git config (handoff §8.1.b). Two authors: the agent (CLI) and
+// studio (Ekorin Studio, doc 03 §3); the history tells their edits apart.
+export type Author = 'agent' | 'studio';
+const envOf = (a: Author) => ({
   ...process.env,
-  GIT_AUTHOR_NAME: AUTHOR.name, GIT_AUTHOR_EMAIL: AUTHOR.email,
-  GIT_COMMITTER_NAME: AUTHOR.name, GIT_COMMITTER_EMAIL: AUTHOR.email,
-};
+  GIT_AUTHOR_NAME: a, GIT_AUTHOR_EMAIL: `${a}@ekorin.local`,
+  GIT_COMMITTER_NAME: a, GIT_COMMITTER_EMAIL: `${a}@ekorin.local`,
+});
 
-export function git(dir: string, args: string[], opts: { binary?: boolean } = {}) {
-  const r = spawnSync('git', ['-C', dir, ...args], { env, maxBuffer: 1 << 30, encoding: opts.binary ? 'buffer' : 'utf8' });
+export function git(dir: string, args: string[], opts: { binary?: boolean; author?: Author } = {}) {
+  const r = spawnSync('git', ['-C', dir, ...args], { env: envOf(opts.author ?? 'agent'), maxBuffer: 1 << 30, encoding: opts.binary ? 'buffer' : 'utf8' });
   if (r.status !== 0) throw new CliError(`git ${args.join(' ')} failed: ${String(r.stderr).trim()}`);
   return r.stdout as unknown as string;
 }
@@ -31,10 +32,10 @@ export function findWorkspace(start: string): string {
   }
 }
 
-/** Stages everything and commits as the agent; does nothing when there is no change. */
-export function commit(ws: string, message: string) {
-  git(ws, ['add', '-A']);
-  if (git(ws, ['status', '--porcelain']).trim()) git(ws, ['commit', '-q', '-m', message]);
+/** Stages everything (or only `paths`) and commits; does nothing when there is no staged change. */
+export function commit(ws: string, message: string, opts: { author?: Author; paths?: string[] } = {}) {
+  git(ws, ['add', '-A', '--', ...(opts.paths ?? ['.'])]);
+  if (git(ws, ['diff', '--cached', '--name-only']).trim()) git(ws, ['commit', '-q', '-m', message], { author: opts.author });
 }
 
 export interface SourceInfo {

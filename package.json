@@ -13,10 +13,17 @@
   },
   "scripts": {
     "ekorin": "node bin/ekorin.mjs",
-    "test": "node --test --test-concurrency=1 \"src/**/*.test.ts\" scripts/export-example.test.mjs"
+    "test": "node --test --test-concurrency=1 \"src/**/*.test.ts\" scripts/export-example.test.mjs",
+    "build:studio": "vite build --config studio/vite.config.mjs"
   },
   "dependencies": {
     "playwright": "1.66.0",
     "yaml": "2.9.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "5.2.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "vite": "7.3.8"
   }
 }

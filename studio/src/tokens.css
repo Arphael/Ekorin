@@ -1,0 +1,16 @@
+/* Ekorin Studio design tokens (doc 03 §5b): neutral dark, one accent, a color per track type,
+   4 px spacing, restrained radii. System UI and monospace stacks (no bundled font files). */
+:root {
+  --gray-0: #0b0d10; --gray-1: #111418; --gray-2: #171b20; --gray-3: #1e232a; --gray-4: #272d35;
+  --gray-5: #343b45; --gray-6: #4a525e; --gray-7: #6b7480; --gray-8: #9aa3ae; --gray-9: #d5dae0; --gray-10: #f2f4f6;
+  --accent: #4f8cff; --accent-soft: rgba(79, 140, 255, 0.18); --danger: #ff6b6b; --warn: #f5b942; --ok: #4cc38a;
+  --track-scene: #8b7cf6; --track-camera: #4f8cff; --track-cursor: #f5b942; --track-caption: #4cc38a;
+  --track-audio: #e66fb3; --track-layer: #3fc5d6; --track-action: #9aa3ae;
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-6: 24px;
+  --radius-1: 4px; --radius-2: 6px; --radius-3: 10px;
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4); --shadow-2: 0 8px 24px rgba(0, 0, 0, 0.45);
+  --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
+  --text-xs: 11px; --text-sm: 12px; --text-md: 13px; --text-lg: 15px;
+  --fast: 120ms; --medium: 180ms; --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}

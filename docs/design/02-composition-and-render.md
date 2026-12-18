@@ -244,7 +244,7 @@ Determinism found while building it (`src/compose/compose.test.ts` renders twice
 
 Commands: `ekorin compose <route>` (initial timeline: one product scene, static camera, cursor on each action target, no captions), `ekorin preview` (composition in the browser with play and scrub controls) and `ekorin render --preview` (MP4 and `frames.sha256` in `film/previews/`). Versioned cuts: see §13.
 
-Pending: layers and shapes (§3b), free scenes, audio mixing, typing animation for `fill`.
+Pending: typing animation for `fill`. Audio: see §14. Free scenes: see §15. Layers and shapes: see §16.
 
 
 ## 13. As built: checks and cuts (2026-12-17)
@@ -267,3 +267,34 @@ Pending: layers and shapes (§3b), free scenes, audio mixing, typing animation f
 - **Checks run in a normal headless Chromium**, not the begin-frame renderer; `ekorin check` and `ekorin cut` share the preview session.
 - **Cut** = `film/vNNN/` with the film, frame hashes, keyframe images, `report.json` (`ekorin.report/1`, evidence marked `simulated`), `storyboard.md` and a copy of the brief, composition and route inputs. Blocked cuts write nothing in `film/vNNN`; failed checks leave their keyframes in `film/last-failed-checks/`.
 - **Safe zone overlay** (`ekorin preview` only, never rendered): a dashed frame with the outside dimmed, toggled from the preview bar. The server computes it at `/__ekorin/safe-area.json` with the same `safeArea` as `ekorin check`, so what you see is what is checked.
+
+## 14. As built: audio (2026-12-17)
+
+- `tracks.audio` keeps the §2 format; `src` is relative to `composition/` and must resolve inside `audio/`. Each file needs its row in `audio/LICENSES.md`; `in < out`, `start` inside the film, `gain` between -60 and 12 dB, fades no longer than the clip. Errors block `preview`, `render` and `cut` like any timeline error.
+- `render --preview` and `cut` mix in a second FFmpeg pass (`src/render/audio.ts`): per clip `atrim`, `volume`, `afade`, `adelay`; then `amix` (no normalization), padded and cut to the film; video stream copied, AAC 192 kb/s. Frame hashes are of the video only.
+- A cut records each clip's file and SHA-256 in `report.json` (`audio`) and copies the files and `audio/LICENSES.md` into `source/audio/`.
+- Not yet: audio in the browser preview (Web Audio, Studio phase C).
+
+## 15. As built: free scenes (2026-12-17)
+
+- A `scenes` clip `{ "id", "kind": "free", "start", "end" }` has no `route` or `fromStep`; its content is `composition/scenes/<id>.html` (the id is the file name). Actions and cursor targets may not fall inside a free scene.
+- `ekorin scene new <intro|text|outro> <id>` writes the file from a template filled from the brief (project name, `brand.colors`, `brand.logo`, `brand.cta`); placing it in the timeline is a separate edit.
+- The runtime shows the scene in its own iframe over the whole stage (stage pixels; `vw`/`vh`/`vmin` are the stage), hides the projection and the cursor, and keeps captions. On every seek it pauses each animation of the scene document (`getAnimations()`: CSS animations, transitions, WAAPI) and sets it to the scene's local time, so a frame is a pure function of t. Fonts and images are awaited on load.
+- Rules, checked by `preview`, `render`, `check` and `cut`: no scripts, iframes, objects, embeds or inline handlers (a free scene may not show product UI); no external URLs, only `/__ekorin/assets/<file>` from the workspace's `assets/` and `data:` URLs; every element marked `data-claim` needs `data-evidence` with a workspace file that exists. The `text` template marks its body as a claim.
+- Checks: a keyframe at each free scene's midpoint inspects its `data-text` elements with the product thresholds (presence, overflow, clipping, safe zone, size, contrast).
+- A cut copies `assets/` into `source/` when the film has free scenes; the storyboard lists them as `free`.
+
+## 16. As built: layers and shapes (2026-12-17)
+
+- `tracks.layers`: `{ "id", "scene", "source", "mode": "live" | "shape", "keyframes": [{ "t", "x", "y", "scale", "opacity", "ease" }] }`. The scene must be a product scene; keyframes in time order inside it; `x`/`y` in stage pixels, `scale` about the center, `opacity` 0..1, `ease` of the arriving keyframe; held before the first and after the last.
+- The runtime draws layers in an overlay at the end of the projection document's body (the app's fonts and images apply and the camera moves it), at the source element's box, and hides the source. `live` is a deep clone with every computed style inlined (no transitions or animations, no ids or `data-testid`, so the app's selectors still find only the real element); `shape` is the SVG of `composition/shapes/<id>.json` (vectorizer ported from the prototype: `src/compose/runtime/vectorize.js`).
+- `ekorin layer convert <id>` vectorizes the source at the layer's last keyframe and captures the element as the app draws it and as shapes in place, both at the neutral pose. Only with SSIM >= 0.99 (FFmpeg) does it write the shape file and switch the layer to `shape`; it also reports the live clone's SSIM. The file keeps `origin` (scene, selector, t, source commit, SHA-256 of the original shapes), `ssim`, `shapes` (editable) and `original`.
+- Fidelity guard: texts, images and icons that differ from `original` are `content-changed` and block `cut` unless the layer has `evidence` (a workspace file that exists) or `confirmed` (the user's note that the change makes no new claim). Other edits count as presentation changes. `report.json` lists every layer with its origin, SSIM, content changes, number of presentation changes, evidence and confirmation.
+- Measured on the gear catalog card (border, radii, SVG icon, three texts): SSIM 1.0 for the shapes and for the live clone.
+- Vectorizer coverage (layer-fidelity, part 1), each case with its own fixture at the projection's CSS zoom and SSIM >= 0.99 against the browser (`src/compose/runtime/vectorize.test.ts`): radii per corner (elliptic too), borders per side and dashed/dotted (Chrome's dash with the gap fitted to the perimeter), outline, element opacity, overflow clipping, 2D transforms of descendants, stacked linear and radial gradients (premultiplied stops), background images with size/position/repeat, several outer and inset shadows, italic, text-transform, text-decoration (drawn as HTML in a `foreignObject`, as SVG uses other metrics), text-shadow, alignment, input/textarea/select values and placeholders, `::before`/`::after`, `<picture>`/`srcset`, canvas, and SVG icons whose `<use>` points outside them. Image boxes follow `object-fit`/`object-position` from the natural size.
+- Shapes: `rect` (radii, fill, backgrounds, border per side, shadows, outline), `text` (with `ascent`, decoration and shadows), `image` (drawn box and clip), `svg`, and `group` (opacity, transform, clip) with children; the fidelity guard walks groups.
+- Not drawn, listed in the shape file's `unsupported` and as a warning by `layer convert` (the SSIM decides, layer-fidelity decision 2): `filter`, `backdrop-filter`, `mix-blend-mode`, `background-blend-mode`, `clip-path`, `mask-image`, 3D transforms, a transform on the layer source itself, video, audio, iframes, objects, embeds, cross-origin canvas, non-string `content`.
+- Legibility checks with layers (layer-fidelity, part 2):
+  - A layer is checked only **at rest**: never while it moves between two keyframes that differ, so elements crossing others in a transition are never flagged. Keyframes added per layer: each pose where it comes to rest and the middle of its scene; every other keyframe (scene, action, caption) also checks the layers at rest in its scene.
+  - Each text of a layer (live clone, or `<text>`/`foreignObject` of a shape) gets the product checks: present, overflow (HTML only), clipping, safe zone, min-size (with the pose's scale and the camera's zoom), contrast (with the layer's opacity, background sampled with the text hidden). Results are named `layer <id> "<text>"`. Captions stay above layers, so a caption over a layer's text fails its contrast.
+  - Occlusion, a warning that never blocks a cut: a layer at rest covering more than 5 % of a checked product element, of an action's target in the frame before the action, or of a text of a layer painted before it. What the layer stands for (its source, inside it or around it) is excluded. A layer with `"overlap": "<why>"` covers on purpose: the result is `intended` with the note, no warning. `ekorin check` lists warnings and intended occlusions under each keyframe.

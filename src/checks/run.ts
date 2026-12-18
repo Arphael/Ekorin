@@ -4,23 +4,25 @@ import { join } from 'node:path';
 import { chromium } from 'playwright';
 import type { Timeline } from '../compose/timeline.ts';
 import type { Steps } from '../cli/steps.ts';
-import { evaluateItem, keyframesOf, safeArea, type CheckResult, type Keyframe, type Measured, type Rgb } from './checks.ts';
+import { evaluateItem, keyframesOf, occlusions, safeArea, type CheckResult, type Keyframe, type Measured, type Rgb } from './checks.ts';
 
-const ARGS = ['--force-color-profile=srgb', '--disable-gpu', '--font-render-hinting=none', '--disable-lcd-text'];
+export const ARGS = ['--force-color-profile=srgb', '--disable-gpu', '--font-render-hinting=none', '--disable-lcd-text'];
 
 export interface KeyframeResult { t: number; reason: string; image?: string; checks: CheckResult[] }
 export interface CheckRun { ok: boolean; safeArea: string; safeAreaSources: string[]; keyframes: KeyframeResult[] }
 
 type Ekc = {
-  init: Promise<void>; seek(t: number): Promise<void>;
-  inspect(q: { selectors: string[]; captions: string[] }): Measured[];
-  textHidden(on: boolean, q: { selectors?: string[]; captions?: string[] }): void;
+  init: Promise<void>; seek(t: number): Promise<void>; update(tl: Timeline): Promise<void>;
+  inspect(q: { selectors: string[]; captions: string[]; layers?: string[] }): Measured[];
+  textHidden(on: boolean, q: { selectors?: string[]; captions?: string[]; layers?: string[] }): void;
+  layerBox(id: string): { x: number; y: number; w: number; h: number } | null;
+  related(id: string, selectors: string[]): string[];
   samplePixels(b64: string): Promise<Rgb[]>;
 };
 
 export async function runChecks(o: {
   url: string; timeline: Timeline; routes: Record<string, Steps>;
-  brief: { platforms?: unknown; safe_zone?: unknown }; imagesDir?: string;
+  brief: { platforms?: unknown; safe_zone?: unknown }; imagesDir?: string; sceneTexts?: Record<string, string[]>;
 }): Promise<CheckRun> {
   const { width, height } = o.timeline.video;
   const area = safeArea(o.brief, width, height);
@@ -33,24 +35,44 @@ export async function runChecks(o: {
     await page.goto(o.url);
     await page.waitForFunction(() => (window as unknown as { __ekc?: unknown }).__ekc, null, { timeout: 60_000 });
     await page.evaluate(() => (window as unknown as { __ekc: Ekc }).__ekc.init);
+    // The timeline checked may be Studio's unsaved one: the page loads the saved file first.
+    await page.evaluate((t) => (window as unknown as { __ekc: Ekc }).__ekc.update(t), o.timeline);
 
-    for (const [n, kf] of keyframesOf(o.timeline, o.routes).entries()) {
-      await page.evaluate((t) => (window as unknown as { __ekc: Ekc }).__ekc.seek(t), kf.t);
+    for (const [n, kf] of keyframesOf(o.timeline, o.routes, o.sceneTexts).entries()) {
       const result: KeyframeResult = { t: kf.t, reason: kf.reason, checks: [] };
+      if (kf.before?.layers.length) {
+        await page.evaluate((t) => (window as unknown as { __ekc: Ekc }).__ekc.seek(t), kf.before.t);
+        const targets = await page.evaluate((q) => (window as unknown as { __ekc: Ekc }).__ekc.inspect(q), { selectors: kf.before.targets, captions: [] });
+        result.checks.push(...occlusions(await layerBoxes(page, kf.before.layers, kf.before.targets), targets)
+          .map((c) => ({ ...c, measured: `${c.measured} just before the action` })));
+      }
+      await page.evaluate((t) => (window as unknown as { __ekc: Ekc }).__ekc.seek(t), kf.t);
       if (o.imagesDir) {
         result.image = `${String(n + 1).padStart(2, '0')}-${kf.t.toFixed(2)}s.png`;
         writeFileSync(join(o.imagesDir, result.image), await page.screenshot());
       }
-      const items = await page.evaluate((q) => (window as unknown as { __ekc: Ekc }).__ekc.inspect(q), { selectors: kf.targets, captions: kf.captions });
+      const items = await page.evaluate((q) => (window as unknown as { __ekc: Ekc }).__ekc.inspect(q), { selectors: kf.targets, captions: kf.captions, layers: kf.layers ?? [] });
       for (const item of items) result.checks.push(...evaluateItem(item, { area, width, height, background: await background(page, item) }));
+      result.checks.push(...occlusions(await layerBoxes(page, kf.layers ?? [], kf.targets), items));
       if (errors.length) result.checks.push({ check: 'page-error', target: 'composition', measured: errors.splice(0).join('; '), threshold: 'none', result: 'fail' });
       keyframes.push(result);
     }
   } finally {
     await browser.close();
   }
-  const ok = keyframes.every((k) => k.checks.every((c) => c.result === 'pass'));
+  const ok = keyframes.every((k) => k.checks.every((c) => c.result !== 'fail'));
   return { ok, safeArea: area.preset, safeAreaSources: area.sources, keyframes };
+
+  async function layerBoxes(page: import('playwright').Page, ids: string[], targets: string[]) {
+    const out = [];
+    for (const id of ids) {
+      const l = o.timeline.tracks.layers!.find((x) => x.id === id)!;
+      const box = await page.evaluate((x) => (window as unknown as { __ekc: Ekc }).__ekc.layerBox(x), id);
+      const related = await page.evaluate(([x, s]) => (window as unknown as { __ekc: Ekc }).__ekc.related(x as string, s as string[]), [id, targets] as const);
+      out.push({ id, box, overlap: l.overlap, related });
+    }
+    return out;
+  }
 
   async function background(page: import('playwright').Page, item: Measured): Promise<Rgb[]> {
     if (!item.exists || !item.rect) return [];
@@ -58,7 +80,7 @@ export async function runChecks(o: {
     const x = Math.max(0, Math.floor(r.x)), y = Math.max(0, Math.floor(r.y));
     const w = Math.min(width, Math.ceil(r.x + r.w)) - x, h = Math.min(height, Math.ceil(r.y + r.h)) - y;
     if (w <= 0 || h <= 0) return [];
-    const q = item.kind === 'caption' ? { captions: [item.id] } : { selectors: [item.id] };
+    const q = item.kind === 'caption' ? { captions: [item.id] } : item.kind === 'layer' ? { layers: [item.id] } : { selectors: [item.id] };
     await page.evaluate((a) => (window as unknown as { __ekc: Ekc }).__ekc.textHidden(true, a), q);
     try {
       const png = await page.screenshot({ clip: { x, y, width: w, height: h } });
@@ -75,6 +97,7 @@ export function formatChecks(run: CheckRun): string {
     const failed = k.checks.filter((c) => c.result === 'fail');
     lines.push(`${failed.length ? 'FAIL' : 'ok  '} ${k.t.toFixed(2)} s  ${k.reason}${k.image ? `  (${k.image})` : ''}`);
     for (const c of failed) lines.push(`       ${c.check} ${c.target}: ${c.measured} (needs ${c.threshold})`);
+    for (const c of k.checks.filter((c) => c.result === 'warn' || c.result === 'intended')) lines.push(`       ${c.result} ${c.check} ${c.target}: ${c.measured}${c.result === 'intended' ? ` (${c.threshold})` : ''}`);
   }
   return lines.join('\n');
 }

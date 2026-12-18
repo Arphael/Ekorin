@@ -13,25 +13,49 @@ import { formatChecks, runChecks } from '../../checks/run.ts';
 import { nextVersion } from '../../checks/checks.ts';
 import { licensedAudio } from './brief.ts';
 import { prepare, session } from './compose.ts';
+import { productScenes } from '../../compose/timeline.ts';
+import { sceneFile, sceneTexts } from '../../compose/scenes.ts';
+import { layerBlocker, shapeDiff, shapeFile, type ShapeFile } from '../../compose/layers.ts';
+import { audioFile, mixAudio } from '../../render/audio.ts';
+import { createHash } from 'node:crypto';
 
 const readJson = <T>(file: string): T => JSON.parse(readFileSync(file, 'utf8'));
 
-function briefChecks(ws: string) {
+export function briefChecks(ws: string) {
   const data = (parseBrief(readFileSync(join(ws, 'brief.md'), 'utf8')).data ?? {}) as {
     campaign?: { platforms?: unknown }; video?: { safe_zone?: unknown };
   };
   return { platforms: data.campaign?.platforms, safe_zone: data.video?.safe_zone };
 }
 
+/** Named texts of each free scene, checked like product text. */
+export function freeTexts(ws: string, t: { scenes: { id: string; kind: string }[] }) {
+  return Object.fromEntries(t.scenes.filter((s) => s.kind === 'free').map((s) => [s.id, sceneTexts(readFileSync(join(ws, sceneFile(s.id)), 'utf8'))]));
+}
+
 export async function check(args: string[], io: Io): Promise<number> {
   parseArgs({ args, options: {} });
   const ws = findWorkspace(io.cwd);
   return session(ws, undefined, async (url, timeline, routes) => {
-    const r = await runChecks({ url, timeline, routes, brief: briefChecks(ws) });
+    const r = await runChecks({ url, timeline, routes, brief: briefChecks(ws), sceneTexts: freeTexts(ws, timeline) });
     io.log(formatChecks(r));
     io.log(r.ok ? 'All checks pass.' : 'Some checks fail.');
     return r.ok ? 0 : 1;
   });
+}
+
+/** Why a route's evidence does not back a cut now (none when it does): missing, failed or stale. */
+export function evidenceProblems(ws: string, route: string, sourceCommit: string): string[] {
+  const out: string[] = [];
+  const dir = routeDir(ws, route);
+  const file = join(dir, 'evidence', 'verify.json');
+  if (!existsSync(file)) return [`route ${route} has no evidence (ekorin verify ${route})`];
+  const ev = readJson<{ ok: boolean; sourceCommit: string; contractHash: string }>(file);
+  const contract = readJson<{ seed: string }>(join(dir, 'api-contract.json'));
+  if (!ev.ok) out.push(`route ${route}: the last verification failed`);
+  if (ev.sourceCommit !== sourceCommit) out.push(`route ${route}: evidence is from source ${ev.sourceCommit.slice(0, 7)}, current is ${sourceCommit.slice(0, 7)}`);
+  if (ev.contractHash !== contractHash(contract as never, readJson(join(dir, contract.seed)))) out.push(`route ${route}: the contract changed after the verification`);
+  return out;
 }
 
 /** Everything a cut needs before the browser starts; each problem is listed. */
@@ -40,15 +64,10 @@ function cutBlockers(ws: string): string[] {
   const b = validateBrief(parseBrief(readFileSync(join(ws, 'brief.md'), 'utf8')), { exists: (p) => existsSync(join(ws, p)), licensed: licensedAudio(ws) });
   out.push(...b.errors.map((e) => `brief: ${e}`), ...b.pending.map((p) => `brief pending: ${p}`));
   const { timeline, source } = prepare(ws);
-  for (const route of new Set(timeline.scenes.map((s) => s.route))) {
-    const dir = routeDir(ws, route);
-    const file = join(dir, 'evidence', 'verify.json');
-    if (!existsSync(file)) { out.push(`route ${route} has no evidence (ekorin verify ${route})`); continue; }
-    const ev = readJson<{ ok: boolean; sourceCommit: string; contractHash: string }>(file);
-    const contract = readJson<{ seed: string }>(join(dir, 'api-contract.json'));
-    if (!ev.ok) out.push(`route ${route}: the last verification failed`);
-    if (ev.sourceCommit !== source.commit) out.push(`route ${route}: evidence is from source ${ev.sourceCommit.slice(0, 7)}, current is ${source.commit.slice(0, 7)}`);
-    if (ev.contractHash !== contractHash(contract as never, readJson(join(dir, contract.seed)))) out.push(`route ${route}: the contract changed after the verification`);
+  for (const route of new Set(productScenes(timeline).map((s) => s.route))) out.push(...evidenceProblems(ws, route, source.commit));
+  for (const l of timeline.tracks.layers ?? []) {
+    const b = layerBlocker(l, l.mode === 'shape' ? readJson<ShapeFile>(join(ws, shapeFile(l.id))) : null, (p) => existsSync(join(ws, p)));
+    if (b) out.push(b);
   }
   for (const c of timeline.tracks.captions.filter((c) => c.important)) {
     if (!c.evidence) out.push(`caption ${c.id} is important and has no evidence`);
@@ -76,7 +95,7 @@ export async function cut(args: string[], io: Io): Promise<number> {
   try {
   return await session(ws, undefined, async (url, t, routes) => {
     const brief = briefChecks(ws);
-    const checks = await runChecks({ url, timeline: t, routes, brief, imagesDir: staging });
+    const checks = await runChecks({ url, timeline: t, routes, brief, imagesDir: staging, sceneTexts: freeTexts(ws, t) });
     if (!checks.ok) {
       io.log(formatChecks(checks));
       cpSync(staging, join(ws, 'film', 'last-failed-checks'), { recursive: true });
@@ -87,11 +106,19 @@ export async function cut(args: string[], io: Io): Promise<number> {
     const r = await renderComposition({ url, width: t.video.width, height: t.video.height, fps: t.video.fps, duration: t.video.duration, out: join(dir, 'film.mp4'), workers: Number(values.workers) });
     if (r.errors.length || r.failures.length) throw new CliError(`render failed in ${version}: ${[...r.errors, ...(r.failures as { detail: string }[]).map((f) => f.detail)].join('; ')}`);
     writeFileSync(join(dir, 'frames.sha256'), r.hashes.join('\n') + '\n');
+    const clips = t.tracks.audio ?? [];
+    await mixAudio({ video: join(dir, 'film.mp4'), workspace: ws, duration: t.video.duration, clips });
+    const audio = clips.map((c) => {
+      const file = audioFile(c.src)!;
+      return { id: c.id, file, sha256: createHash('sha256').update(readFileSync(join(ws, file))).digest('hex'), license: 'audio/LICENSES.md' };
+    });
 
     const src = join(dir, 'source');
     mkdirSync(src);
     cpSync(join(ws, 'brief.md'), join(src, 'brief.md'));
     cpSync(join(ws, 'composition'), join(src, 'composition'), { recursive: true });
+    if (t.scenes.some((s) => s.kind === 'free') && existsSync(join(ws, 'assets'))) cpSync(join(ws, 'assets'), join(src, 'assets'), { recursive: true });
+    for (const f of [...new Set(audio.map((a) => a.file)), ...(audio.length ? ['audio/LICENSES.md'] : [])]) cpSync(join(ws, f), join(src, f));
     const evidence = [];
     for (const route of Object.keys(routes)) {
       const rd = routeDir(ws, route);
@@ -104,7 +131,7 @@ export async function cut(args: string[], io: Io): Promise<number> {
       format: 'ekorin.report/1', version, createdAt: new Date().toISOString(),
       source: { repo: source.repo, ref: source.ref, commit: source.commit }, workspaceCommit,
       video: t.video, render: { frames: r.frames, msPerFrame: r.msPerFrame, film: 'film.mp4', hashes: 'frames.sha256' },
-      evidence, checks: { safeArea: checks.safeArea, safeAreaSources: checks.safeAreaSources, keyframes: checks.keyframes }, visualReview: [],
+      audio, evidence, layers: layersReport(ws, t.tracks.layers ?? []), checks: { safeArea: checks.safeArea, safeAreaSources: checks.safeAreaSources, keyframes: checks.keyframes }, visualReview: [],
     };
     writeFileSync(join(dir, 'report.json'), JSON.stringify(report, null, 2) + '\n');
     writeFileSync(join(dir, 'storyboard.md'), storyboard(version, t, checks.keyframes));
@@ -123,10 +150,21 @@ export async function cut(args: string[], io: Io): Promise<number> {
   }
 }
 
-function storyboard(version: string, t: { scenes: { id: string; route: string; start: number; end: number }[]; tracks: { captions: { start: number; end: number; text: string }[] } }, kfs: { t: number; reason: string; image?: string }[]): string {
+/** Each layer as cut: shape layers with their origin, fidelity and differences (doc 02 §3b). */
+function layersReport(ws: string, layers: import('../../compose/layers.ts').Layer[]) {
+  return layers.map((l) => {
+    if (l.mode !== 'shape') return { id: l.id, mode: l.mode, source: l.source };
+    const f = readJson<ShapeFile>(join(ws, shapeFile(l.id)));
+    const d = shapeDiff(f);
+    return { id: l.id, mode: l.mode, source: l.source, origin: f.origin, ssim: f.ssim, contentChanged: d.content, presentationChanges: d.presentation,
+      ...(l.evidence ? { evidence: l.evidence } : {}), ...(l.confirmed ? { confirmed: l.confirmed } : {}) };
+  });
+}
+
+function storyboard(version: string, t: { scenes: { id: string; route?: string; start: number; end: number }[]; tracks: { captions: { start: number; end: number; text: string }[] } }, kfs: { t: number; reason: string; image?: string }[]): string {
   const lines = [`# Storyboard ${version}`, ''];
   for (const s of t.scenes) {
-    lines.push(`## Scene ${s.id} (${s.route}, ${s.start}-${s.end} s)`, '');
+    lines.push(`## Scene ${s.id} (${s.route ?? 'free'}, ${s.start}-${s.end} s)`, '');
     for (const c of t.tracks.captions.filter((c) => c.start >= s.start && c.start < s.end)) lines.push(`- ${c.start}-${c.end} s caption: ${c.text}`);
     lines.push('');
     for (const k of kfs.filter((k) => k.t >= s.start && k.t < s.end)) lines.push(`![${k.t.toFixed(2)} s ${k.reason}](keyframes/${k.image})`);

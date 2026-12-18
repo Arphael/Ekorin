@@ -7,8 +7,10 @@ import { contract } from './commands/contract.ts';
 import { verify } from './commands/verify.ts';
 import { examples } from './commands/examples.ts';
 import { brief } from './commands/brief.ts';
-import { compose, preview, render } from './commands/compose.ts';
+import { compose, preview, render, scene } from './commands/compose.ts';
 import { check, cut } from './commands/cut.ts';
+import { layer } from './commands/layer.ts';
+import { studio } from './commands/studio.ts';
 
 const USAGE = `Usage: ekorin <command>
 
@@ -20,15 +22,20 @@ const USAGE = `Usage: ekorin <command>
   contract infer|show|approve <route>        simulated API contract of a route
   verify <route>                             run routes/<route>/steps.json against the simulated API
   compose <route> [--force]                  initial composition/timeline.json from the route's steps
+  compose diff --since-agent [--json]        what changed (by id) since the agent's last commit
+  compose apply <ops.json>                   the agent's edits as operations; exit 3 on conflict
+  scene new <intro|text|outro> <id>          free scene composition/scenes/<id>.html from a template
+  layer convert <id>                         a live layer to editable shapes (fidelity guard SSIM >= 0.99)
   preview [--port <n>]                       serve the composition for the browser (Ctrl+C stops)
   render --preview [--fps <n>] [--workers <n>] [--name <x>]   MP4 in film/previews/
+  studio [--port <n>]                        Ekorin Studio, the composition editor (127.0.0.1:47817)
   check                                      automatic checks (doc 02 §7) on the composition's keyframes
   cut [--workers <n>]                        versioned cut film/vNNN/ when brief, evidence and checks pass
   examples export <name> <dir> [--route a|b|c|all]
 `;
 
 const COMMANDS: Record<string, (args: string[], io: Io) => Promise<number> | number> = {
-  init, source, install, contract, verify, examples, brief, compose, preview, render, check, cut,
+  init, source, install, contract, verify, examples, brief, compose, scene, layer, studio, preview, render, check, cut,
 };
 
 export async function run(argv: string[], io: Io): Promise<number> {

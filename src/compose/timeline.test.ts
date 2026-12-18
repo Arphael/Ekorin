@@ -37,6 +37,21 @@ test('compose builds one product scene from the steps and the brief', () => {
   assert.deepEqual(validateTimeline(timeline, routes), []);
 });
 
+test('free scenes have no route, hold no actions and no cursor targets', () => {
+  const { timeline } = composeTimeline('route-a', steps, {});
+  const tl = structuredClone(timeline) as Timeline;
+  tl.video.duration = 8.5;
+  tl.scenes.push({ id: 'outro', kind: 'free', start: 6.5, end: 8.5 });
+  assert.deepEqual(validateTimeline(tl, routes), []);
+  tl.scenes.push({ id: 'Bad_Id', kind: 'free', start: 8.5, end: 8.5 } as never);
+  tl.tracks.cursor.push({ id: 'cur-09', t: 7, target: '#x' });
+  tl.tracks.actions.push({ id: 'act-09', t: 7, step: 'routes/route-a/steps.json#reload' });
+  const errors = validateTimeline(tl, routes);
+  assert.ok(errors.includes('Bad_Id: a free scene id is its file name (lowercase letters, digits and dashes)'), errors.join('\n'));
+  assert.ok(errors.includes('cur-09: the cursor points at the product, not inside the free scene outro'), errors.join('\n'));
+  assert.ok(errors.includes('act-09: no scene of route-a at 7 s'), errors.join('\n'));
+});
+
 test('compose uses the brief resolution and duration, and warns when actions do not fit', () => {
   const { timeline, warnings } = composeTimeline('route-a', steps, { video: { format: '9:16', resolution: [720, 1280], duration_s: 4 } });
   assert.deepEqual(timeline.video, { width: 720, height: 1280, fps: 30, duration: 4 });

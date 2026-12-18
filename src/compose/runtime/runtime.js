@@ -3,6 +3,7 @@
 // then applies each timeline action at its time. The camera, cursor and captions are pure functions of t
 // (the cursor is measured on the DOM at t). The app's API is answered by window.__ekorinSim.
 import { createSimulator } from '/__ekorin/simulator.js';
+import { drawLayers, layerTexts, vectorizeSource } from './layers.js';
 
 const SETTLE_MS = 500, PRE_STEP_MS = 300, POLL_MS = 100, POLL_MAX = 100, MOVE_S = 0.5, PULSE_S = 0.4;
 
@@ -18,14 +19,28 @@ const [PW, PH] = tl.projection.viewport;
 const BASE = tl.projection.scale;
 
 const routes = {};
-for (const name of new Set(tl.scenes.map((s) => s.route))) {
-  const contract = await getJson(`/__ekorin/routes/${name}/api-contract.json`);
-  routes[name] = {
-    contract,
-    seed: await getJson(`/__ekorin/routes/${name}/${contract.seed}`),
-    steps: (await getJson(`/__ekorin/routes/${name}/steps.json`)).steps,
-  };
+async function loadRoutes() {
+  for (const name of new Set(tl.scenes.filter((s) => s.kind === 'product').map((s) => s.route))) {
+    if (routes[name]) continue;
+    const contract = await getJson(`/__ekorin/routes/${name}/api-contract.json`);
+    routes[name] = {
+      contract,
+      seed: await getJson(`/__ekorin/routes/${name}/${contract.seed}`),
+      steps: (await getJson(`/__ekorin/routes/${name}/steps.json`)).steps,
+    };
+  }
 }
+await loadRoutes();
+
+// Layers (doc 02 §3b) and the shape files of those in shape mode.
+let LAYERS = tl.tracks.layers ?? [];
+const shapes = {};
+async function loadShapes() {
+  LAYERS = tl.tracks.layers ?? [];
+  for (const l of LAYERS.filter((l) => l.mode === 'shape')) shapes[l.id] = await getJson(`/__ekorin/composition/shapes/${l.id}.json`);
+}
+await loadShapes();
+const overrides = {}; // set by ekorin layer convert while it compares live and shape
 
 // ---------- stage ----------
 const stage = document.getElementById('stage');
@@ -43,6 +58,12 @@ cursorEl.innerHTML = `<circle id="pulse" cx="0" cy="0" r="0" fill="none" stroke=
   + `<path d="M0 0 L0 ${CURSOR} L${CURSOR * 0.28} ${CURSOR * 0.75} L${CURSOR * 0.5} ${CURSOR * 1.2} L${CURSOR * 0.65} ${CURSOR * 1.13} L${CURSOR * 0.44} ${CURSOR * 0.68} L${CURSOR * 0.78} ${CURSOR * 0.68} Z"`
   + ` fill="#111" stroke="#fff" stroke-width="${CURSOR / 14}" stroke-linejoin="round"/>`;
 const pulse = cursorEl.querySelector('#pulse');
+// Free scenes (doc 02 §3b) are shown in their own iframe over the whole stage.
+const sceneFrame = document.createElement('iframe');
+sceneFrame.id = 'scene';
+sceneFrame.title = 'free scene';
+Object.assign(sceneFrame.style, { position: 'absolute', left: '0', top: '0', width: `${W}px`, height: `${H}px`, border: '0', visibility: 'hidden' });
+proj.after(sceneFrame);
 
 // ---------- pure functions of t ----------
 const EASE = {
@@ -51,7 +72,7 @@ const EASE = {
   outQuint: (p) => 1 - Math.pow(1 - p, 5),
 };
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-const camKf = [...tl.tracks.camera].sort((a, b) => a.t - b.t);
+let camKf = [...tl.tracks.camera].sort((a, b) => a.t - b.t);
 
 function camera(t) {
   if (!camKf.length) return { x: 0.5, y: 0.5, zoom: 1 };
@@ -88,7 +109,7 @@ function applyZoom(s) {
 
 // ---------- steps inside the projection ----------
 const selectorOf = (target) => (target.startsWith('testid=') ? `[data-testid="${target.slice(7)}"]` : target);
-const doc = () => frame.contentDocument;
+const doc = () => (state?.free ? sceneFrame.contentDocument : frame.contentDocument);
 const win = () => frame.contentWindow;
 const find = (target) => doc().querySelector(selectorOf(target));
 
@@ -179,7 +200,7 @@ const sceneAt = (t) => tl.scenes.find((s) => t >= s.start && t < s.end) ?? tl.sc
 const actionsOf = (scene) => tl.tracks.actions.filter((a) => a.t >= scene.start && a.t < scene.end).sort((a, b) => a.t - b.t);
 
 // ---------- cursor and captions ----------
-const curKf = [...tl.tracks.cursor].sort((a, b) => a.t - b.t);
+let curKf = [...tl.tracks.cursor].sort((a, b) => a.t - b.t);
 
 function measure(selector, frameBox) {
   const el = doc()?.querySelector(selector);
@@ -224,12 +245,47 @@ function drawCaptions(t) {
   }
 }
 
+// ---------- free scenes ----------
+async function enterFree(scene) {
+  state = { scene, free: true };
+  await new Promise((resolve, reject) => {
+    sceneFrame.addEventListener('load', resolve, { once: true });
+    sceneFrame.addEventListener('error', reject, { once: true });
+    sceneFrame.src = `/__ekorin/composition/scenes/${scene.id}.html`;
+  });
+  const d = sceneFrame.contentDocument;
+  await d.fonts.ready;
+  await Promise.all([...d.images].map((i) => i.decode().catch(() => {})));
+}
+
+// Every CSS animation, transition and WAAPI animation is paused at the scene's local time.
+function seekFree(local) {
+  for (const a of sceneFrame.contentDocument.getAnimations()) { a.pause(); a.currentTime = local * 1000; }
+}
+
+function showFree(on) {
+  sceneFrame.style.visibility = on ? 'visible' : 'hidden';
+  proj.style.visibility = on ? 'hidden' : '';
+}
+
 // ---------- seek ----------
 async function seek(t) {
   t = clamp(t, 0, tl.video.duration);
   const scene = sceneAt(t);
   const local = t - scene.start;
-  if (!state || state.scene !== scene || state.base + local * 1000 < state.ms) await enterScene(scene);
+  if (scene.kind === 'free') {
+    if (!state || state.scene.id !== scene.id) await enterFree(scene);
+    seekFree(local);
+    showFree(true);
+    lastBox = { x: 0, y: 0, w: W, s: 1 };
+    cursorEl.style.visibility = 'hidden';
+    drawCaptions(t);
+    return;
+  }
+  if (state?.free) state = null;
+  showFree(false);
+  if (!state || state.scene.id !== scene.id || state.base + local * 1000 < state.ms) await enterScene(scene);
+  state.scene = scene;
   const actions = actionsOf(scene);
   while (state.applied < actions.length && actions[state.applied].t - scene.start <= local) {
     const a = actions[state.applied];
@@ -245,6 +301,7 @@ async function seek(t) {
   const { s, tx, ty } = layout(t);
   lastBox = { x: tx, y: ty, w: PW * s, s };
   await win().__ek.ready();
+  await drawLayers(doc(), LAYERS.filter((l) => l.scene === scene.id), t, shapes, overrides);
   drawCursor(t, lastBox);
   drawCaptions(t);
 }
@@ -257,7 +314,8 @@ function describe(el, kind, id, toStage, scale) {
   if (!el || !r || (!r.width && !r.height)) return { kind, id, exists: false };
   const cs = el.ownerDocument.defaultView.getComputedStyle(el);
   const css = parseFloat(cs.fontSize);
-  const clips = el.clientWidth > 0 && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1);
+  // Overflow is an HTML box notion; SVG text of shape layers has none.
+  const clips = el.namespaceURI === 'http://www.w3.org/1999/xhtml' && el.clientWidth > 0 && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1);
   return {
     kind, id, exists: true, rect: toStage(r), fontPx: css * scale, cssFontPx: css,
     bold: parseInt(cs.fontWeight, 10) >= 700, color: cs.color, overflow: clips,
@@ -265,7 +323,26 @@ function describe(el, kind, id, toStage, scale) {
   };
 }
 
-function inspect({ selectors = [], captions = [] }) {
+// Layer texts are keyed layer:<id>:<n> (n in paint order); their size includes the pose's scale and
+// their color the layer's opacity, so the contrast is of what the viewer sees.
+function layerItem(key, fromFrame) {
+  const [, id, n] = key.split(':');
+  const el = layerTexts(doc(), id)[Number(n)];
+  const box = doc().querySelector(`[data-ek-layer="${id}"]`);
+  const scale = Number(box?.dataset.ekScale ?? 1), opacity = Number(box?.dataset.ekOpacity ?? 1);
+  const m = describe(el, 'layer', key, fromFrame, lastBox.s * scale);
+  if (!m.exists) return m;
+  const cs = el.ownerDocument.defaultView.getComputedStyle(el);
+  const color = el.localName === 'text' ? cs.fill : cs.color;
+  const c = color.match(/rgba?\(([^,]+),([^,]+),([^,)]+)(?:,([^)]+))?\)/);
+  if (c) m.color = `rgba(${c[1]},${c[2]},${c[3]},${(c[4] === undefined ? 1 : Number(c[4])) * opacity})`;
+  m.text = (el.textContent ?? '').trim().slice(0, 80);
+  m.label = `layer ${id} "${m.text}"`;
+  return m;
+}
+const layerKeys = (ids) => ids.flatMap((id) => layerTexts(doc(), id).map((_, n) => `layer:${id}:${n}`));
+
+function inspect({ selectors = [], captions = [], layers = [] }) {
   const k = lastBox.w / doc().documentElement.getBoundingClientRect().width;
   const fromFrame = (r) => ({ x: lastBox.x + r.left * k, y: lastBox.y + r.top * k, w: r.width * k, h: r.height * k });
   const stageBox = stage.getBoundingClientRect();
@@ -273,16 +350,18 @@ function inspect({ selectors = [], captions = [] }) {
   return [
     ...selectors.map((sel) => describe(doc().querySelector(sel), 'projection', sel, fromFrame, lastBox.s)),
     ...captions.map((id) => describe(captionsEl.querySelector(`[data-caption="${id}"]`), 'caption', id, fromStage, 1)),
+    ...layerKeys(layers).map((key) => layerItem(key, fromFrame)),
   ];
 }
 
 // Text made transparent (layout unchanged) so a capture shows only what is behind it.
-const HIDE = '[data-ek-hide], [data-ek-hide] * { color: transparent !important; -webkit-text-fill-color: transparent !important; text-shadow: none !important; }';
-function textHidden(on, { selectors = [], captions = [] }) {
+const HIDE = '[data-ek-hide], [data-ek-hide] * { color: transparent !important; -webkit-text-fill-color: transparent !important; fill: transparent !important; text-decoration-color: transparent !important; text-shadow: none !important; }';
+function textHidden(on, { selectors = [], captions = [], layers = [] }) {
   for (const d of [document, doc()]) {
     if (!d.getElementById('ek-hide')) { const st = d.createElement('style'); st.id = 'ek-hide'; st.textContent = HIDE; d.head.append(st); }
   }
-  const els = [...selectors.map((s) => doc().querySelector(s)), ...captions.map((id) => captionsEl.querySelector(`[data-caption="${id}"]`))];
+  const els = [...selectors.map((s) => doc().querySelector(s)), ...captions.map((id) => captionsEl.querySelector(`[data-caption="${id}"]`)),
+    ...layers.map((key) => { const [, id, n] = key.split(':'); return layerTexts(doc(), id)[Number(n)]; })];
   for (const el of els) if (el) el.toggleAttribute('data-ek-hide', on);
   cursorEl.style.display = on ? 'none' : '';
 }
@@ -302,6 +381,38 @@ async function samplePixels(b64) {
   return out;
 }
 
+// ---------- Ekorin Studio ----------
+// A new timeline from Studio's editor, without reloading the page (the video size needs a reload).
+// Scenes or actions that change make the next seek replay the scene; everything else is a function of t.
+async function update(next) {
+  const replay = JSON.stringify([tl.scenes, tl.tracks.actions]) !== JSON.stringify([next.scenes, next.tracks.actions]);
+  for (const k of Object.keys(tl)) delete tl[k];
+  Object.assign(tl, structuredClone(next));
+  await loadRoutes();
+  await loadShapes();
+  camKf = [...tl.tracks.camera].sort((a, b) => a.t - b.t);
+  curKf = [...tl.tracks.cursor].sort((a, b) => a.t - b.t);
+  captionsEl.dataset.ids = '';
+  if (replay) state = null;
+}
+
+// The element of the projection under a stage point, as a selector (data-testid first), for the cursor.
+function pick(x, y) {
+  if (state?.free) return null;
+  const k = lastBox.w / doc().documentElement.getBoundingClientRect().width;
+  let el = doc().elementFromPoint((x - lastBox.x) / k, (y - lastBox.y) / k);
+  if (!el) return null;
+  const testid = el.closest('[data-testid]');
+  if (testid) return `[data-testid="${testid.getAttribute('data-testid')}"]`;
+  if (el.id) return `#${CSS.escape(el.id)}`;
+  const path = [];
+  for (; el && el !== doc().body; el = el.parentElement) {
+    const i = [...el.parentElement.children].filter((c) => c.localName === el.localName).indexOf(el) + 1;
+    path.unshift(`${el.localName}:nth-of-type(${i})`);
+  }
+  return `body > ${path.join(' > ')}`;
+}
+
 // Seeks are serialized: a new one waits for the previous to finish.
 let queue = Promise.resolve();
 const serialSeek = (t) => (queue = queue.then(() => seek(t)));
@@ -311,10 +422,36 @@ window.__ekc = {
   init, seek: serialSeek, duration: tl.video.duration, fps: tl.video.fps,
   failures: () => window.__ekorinSim?.failures ?? [],
   inspect, textHidden, samplePixels,
+  update: (next) => (queue = queue.then(() => update(next))),
+  pick,
+  safeZone: (on) => { const z = document.getElementById('safe-zone'); if (z) z.hidden = !on; },
+  // ekorin layer convert: shapes of a layer's source now, a temporary mode, and the layer's stage box.
+  vectorizeLayer: (id) => vectorizeSource(doc(), LAYERS.find((l) => l.id === id).source),
+  layerMode: (id, mode, shape) => { overrides[id] = { mode, shape }; },
+  // Selectors whose element is the layer's source, inside it or around it: the layer stands for them.
+  related: (id, selectors) => {
+    const layer = LAYERS.find((l) => l.id === id);
+    const src = layer ? doc().querySelector(layer.source) : null;
+    return src ? selectors.filter((s) => { const el = doc().querySelector(s); return el && (el === src || src.contains(el) || el.contains(src)); }) : [];
+  },
+  layerBox: (id) => {
+    const el = doc().querySelector(`[data-ek-layer="${id}"]`);
+    if (!el) return null;
+    const r = el.getBoundingClientRect(), k = lastBox.w / doc().documentElement.getBoundingClientRect().width;
+    return { x: lastBox.x + r.left * k, y: lastBox.y + r.top * k, w: r.width * k, h: r.height * k };
+  },
 };
 
-// ---------- preview controls (?preview) ----------
-if (new URLSearchParams(location.search).has('preview')) {
+// ---------- preview controls (?preview) and Studio's viewer (?studio) ----------
+const params = new URLSearchParams(location.search);
+if (params.has('studio')) {
+  // Studio drives seek itself; the stage fills the frame it is given and shows the safe zone.
+  const fit = () => { stage.style.transform = `scale(${Math.min(innerWidth / W, innerHeight / H)})`; };
+  fit();
+  addEventListener('resize', fit);
+  safeOverlay();
+}
+if (params.has('preview')) {
   const fit = () => {
     const k = Math.min(innerWidth / W, (innerHeight - 52) / H);
     stage.style.transform = `scale(${k})`;
@@ -344,9 +481,19 @@ if (new URLSearchParams(location.search).has('preview')) {
   });
   init.then(() => show(0));
 
-  // Safe zone overlay: preview only, never in a render (doc 02 §7). Same area as ekorin check.
-  fetch('/__ekorin/safe-area.json').then((r) => (r.ok ? r.json() : null)).then((a) => {
+  safeOverlay().then((a) => {
     if (!a) return;
+    const box = document.getElementById('safe-zone');
+    bar.querySelector('#safe-name').textContent = `(${a.preset})`;
+    bar.querySelector('#safe-name').title = a.sources.join('\n');
+    bar.querySelector('#safe-toggle').addEventListener('change', (e) => { box.hidden = !e.target.checked; });
+  });
+}
+
+// Safe zone overlay: preview and Studio only, never in a render (doc 02 §7). Same area as ekorin check.
+function safeOverlay() {
+  return fetch('/__ekorin/safe-area.json').then((r) => (r.ok ? r.json() : null)).then((a) => {
+    if (!a) return null;
     // One canvas shades everything outside the safe shape, so overlapping cut-outs darken once.
     const box = document.createElement('div');
     box.id = 'safe-zone';
@@ -370,8 +517,6 @@ if (new URLSearchParams(location.search).has('preview')) {
       if (x1 > x0 && y1 > y0) line(x0, y0, x1, y1);
     }
     stage.append(box);
-    bar.querySelector('#safe-name').textContent = `(${a.preset})`;
-    bar.querySelector('#safe-name').title = a.sources.join('\n');
-    bar.querySelector('#safe-toggle').addEventListener('change', (e) => { box.hidden = !e.target.checked; });
+    return a;
   });
 }

@@ -1,5 +1,6 @@
 // Automatic checks of doc 02 §7 (handoff §9.4.a): pure parts. Measurements come from the composition
 // page (runtime.js inspect()); background pixels from a capture with the text hidden.
+import { pose, same, settled } from '../compose/runtime/layers.js';
 import type { Timeline } from '../compose/timeline.ts';
 import { selectorOf } from '../compose/timeline.ts';
 import type { Steps } from '../cli/steps.ts';
@@ -106,14 +107,22 @@ export function insideArea(r: { x: number; y: number; w: number; h: number }, a:
   return a.exclude.every((x) => r.x + r.w <= x.x0 + e || r.x >= x.x1 - e || r.y + r.h <= x.y0 + e || r.y >= x.y1 - e);
 }
 
-export interface Keyframe { t: number; reason: string; targets: string[]; captions: string[] }
+export interface Keyframe {
+  t: number; reason: string; targets: string[]; captions: string[]; layers?: string[];
+  /** Actions: the frame before, where layers at rest must not cover the element acted on (occlusion only). */
+  before?: { t: number; targets: string[]; layers: string[] };
+}
 const AFTER_ACTION = 0.4;
 const round = (n: number) => Math.round(n * 1000) / 1000;
 
 /** Scene starts, each action (with the expect targets that verify it), and the middle of important captions. */
-export function keyframesOf(tl: Timeline, routes: Record<string, Steps>): Keyframe[] {
+export function keyframesOf(tl: Timeline, routes: Record<string, Steps>, sceneTexts: Record<string, string[]> = {}): Keyframe[] {
   const out: Keyframe[] = [];
-  for (const s of tl.scenes) out.push({ t: s.start, reason: `scene ${s.id} starts`, targets: [], captions: [] });
+  for (const s of tl.scenes) {
+    out.push({ t: s.start, reason: `scene ${s.id} starts`, targets: [], captions: [] });
+    // A free scene's texts are checked once its entrance has played: at its midpoint.
+    if (s.kind === 'free') out.push({ t: round((s.start + s.end) / 2), reason: `free scene ${s.id}`, targets: sceneTexts[s.id] ?? [], captions: [] });
+  }
   for (const a of tl.tracks.actions) {
     const m = a.step.match(/^routes\/([^/]+)\/steps\.json#(.+)$/);
     const list = m ? routes[m[1]]?.steps ?? [] : [];
@@ -126,16 +135,37 @@ export function keyframesOf(tl: Timeline, routes: Record<string, Steps>): Keyfra
       if (next.target) targets.push(selectorOf(next.target));
     }
     const t = round(Math.min(a.t + AFTER_ACTION, (scene?.end ?? tl.video.duration) - 1 / tl.video.fps));
-    out.push({ t, reason: `${a.id} (${list[i].id})`, targets, captions: [] });
+    const kfx: Keyframe = { t, reason: `${a.id} (${list[i].id})`, targets, captions: [] };
+    if (list[i].target) kfx.before = { t: round(Math.max(scene?.start ?? 0, a.t - 1 / tl.video.fps)), targets: [selectorOf(list[i].target!)], layers: [] };
+    out.push(kfx);
   }
   for (const c of tl.tracks.captions) if (c.important) out.push({ t: round((c.start + c.end) / 2), reason: `caption ${c.id}`, targets: [], captions: [c.id] });
-  // Every keyframe also checks the captions visible at its time.
-  for (const k of out) for (const c of tl.tracks.captions) if (k.t >= c.start && k.t < c.end && !k.captions.includes(c.id)) k.captions.push(c.id);
+  // Layers: each pose where the layer comes to rest, and the middle of its scene (layer-fidelity).
+  const frame = 1 / tl.video.fps;
+  const layers = tl.tracks.layers ?? [];
+  const showing = (l: (typeof layers)[number], t: number) => settled(l.keyframes, t) && pose(l.keyframes, t).opacity > 0;
+  for (const l of layers) {
+    const s = tl.scenes.find((x) => x.id === l.scene);
+    if (!s) continue;
+    const kf = [...l.keyframes].sort((a, b) => a.t - b.t);
+    const rests = kf.filter((k, i) => i === kf.length - 1 || same(k, kf[i + 1])).map((k) => k.t);
+    for (const t of new Set([...rests, (s.start + s.end) / 2].map((t) => round(Math.min(Math.max(t, s.start), s.end - frame)))))
+      if (showing(l, t)) out.push({ t, reason: `layer ${l.id} at rest`, targets: [], captions: [] });
+  }
+  // Every keyframe also checks the captions visible at its time and the layers at rest in its scene.
+  for (const k of out) {
+    for (const c of tl.tracks.captions) if (k.t >= c.start && k.t < c.end && !k.captions.includes(c.id)) k.captions.push(c.id);
+    const scene = tl.scenes.find((s) => k.t >= s.start && k.t < s.end);
+    k.layers = layers.filter((l) => l.scene === scene?.id && showing(l, k.t)).map((l) => l.id);
+    if (k.before) k.before.layers = layers.filter((l) => l.scene === scene?.id && showing(l, k.before!.t)).map((l) => l.id);
+  }
   return out.sort((a, b) => a.t - b.t);
 }
 
 export interface Measured {
-  kind: 'caption' | 'projection';
+  kind: 'caption' | 'projection' | 'layer';
+  /** How the result names it (layer texts); default: caption <id> or the selector. */
+  label?: string;
   id: string;                     // caption id or CSS selector
   exists: boolean;
   rect?: { x: number; y: number; w: number; h: number }; // stage pixels
@@ -146,12 +176,13 @@ export interface Measured {
   overflow?: boolean;
   text?: string;
 }
-export interface CheckResult { check: string; target: string; measured: number | string; threshold: number | string; result: 'pass' | 'fail' }
+// warn and intended never block a cut (occlusion, layer-fidelity decisions 1 and 5).
+export interface CheckResult { check: string; target: string; measured: number | string; threshold: number | string; result: 'pass' | 'fail' | 'warn' | 'intended' }
 
 const MIN_CAPTION = 0.043, MIN_PRODUCT = 0.026; // of the frame's short side (doc 02 §7)
 
 export function evaluateItem(m: Measured, ctx: { area: Area; width: number; height: number; background: Rgb[] }): CheckResult[] {
-  const target = m.kind === 'caption' ? `caption ${m.id}` : m.id;
+  const target = m.label ?? (m.kind === 'caption' ? `caption ${m.id}` : m.id);
   const res = (check: string, measured: number | string, threshold: number | string, ok: boolean): CheckResult =>
     ({ check, target, measured, threshold, result: ok ? 'pass' : 'fail' });
   if (!m.exists || !m.rect) return [res('present', 'missing', 'visible at the keyframe', false)];
@@ -172,6 +203,30 @@ export function evaluateItem(m: Measured, ctx: { area: Area; width: number; heig
   const need = large ? 3 : 4.5;
   const ratio = color ? Math.round(sampledContrast(color, ctx.background) * 100) / 100 : 0;
   out.push(res('contrast', ratio, need, ratio >= need));
+  return out;
+}
+
+type Box = { x: number; y: number; w: number; h: number };
+const overlapArea = (a: Box, b: Box) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+
+/**
+ * A layer at rest over checked content: product text and action targets (except what the layer stands
+ * for) and texts of layers painted before it. Captions are above every layer. A warning, or intended
+ * when the layer declares `overlap`. Covering less than 5 % of the item is not counted.
+ */
+export function occlusions(layers: { id: string; box: Box | null; overlap?: string; related: string[] }[], items: Measured[]): CheckResult[] {
+  const out: CheckResult[] = [];
+  const order = layers.map((l) => l.id);
+  layers.forEach((l, i) => {
+    if (!l.box) return;
+    for (const m of items) {
+      if (!m.exists || !m.rect) continue;
+      const under = m.kind === 'projection' ? !l.related.includes(m.id) : m.kind === 'layer' ? order.indexOf(m.id.split(':')[1]) < i && m.id.split(':')[1] !== l.id && order.includes(m.id.split(':')[1]) : false;
+      if (!under || overlapArea(l.box, m.rect) <= 0.05 * m.rect.w * m.rect.h) continue;
+      out.push({ check: 'occlusion', target: `layer ${l.id}`, measured: `covers ${m.label ?? m.id}`,
+        threshold: l.overlap ? `intended: ${l.overlap}` : 'leaves checked content visible', result: l.overlap ? 'intended' : 'warn' });
+    }
+  });
   return out;
 }
 

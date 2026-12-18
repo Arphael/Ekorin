@@ -95,10 +95,27 @@ Goal: Studio should feel like a professional editor, not a form. The composition
 - **Quality**: short UI animations (120-200 ms), designed empty and error states, visible focus, AA contrast.
 - **Review**: before closing v1, a design pass with the project's design gate and versioned reference screenshots in `studio/docs/screens/`.
 
+## 5c. As built (core, phase B)
+
+- **Core** (`src/studio/core.ts`): three operations, `update {id, set, unset?}` (also `@video`, `@projection`), `add {collection, element, index?}`, `remove {id}`, each with its inverse; `History` keeps undo/redo in memory. `serialize` writes sorted keys, 2-space indent and one element per line in `scenes` and every track, so git diffs stay per element.
+- **Agent** (`ekorin compose diff --since-agent [--json]`, `ekorin compose apply <ops.json>`): the base is the last `agent` commit; an op on an id that changed since then, or an `add` of an existing id, is a conflict: exit 3, prints the current and proposed values, writes nothing.
+- **Server** (`ekorin studio [--port]`, `127.0.0.1:47817` with fallback): `/studio/?t=<token>` sets an HttpOnly SameSite=Strict cookie and redirects; writes need the `x-ekorin-token` header and a same-origin (or absent) Origin. API: `GET state`, `GET events` (SSE `changed-on-disk` from a file watcher, own saves ignored), `POST validate`, `POST save {base, timeline}` (merge when the disk changed; 409 with the conflicts, 422 with validation errors, else a `studio` commit).
+- **UI** (`studio/`, React + Vite, built into `studio/dist`): toolbar, scenes, viewer (the composition at `?studio`, same `seek(t)`), inspector, timeline that opens fitted to the film. Shortcuts: Space, J/K/L, arrows, C (caption), M (camera key), Delete, Ctrl+Z / Ctrl+Shift+Z, Ctrl+S, Esc. Camera keys are panned by dragging the preview and zoomed with the wheel; cursor targets are picked by clicking the app.
+
+- **Scenes (phase C, `src/studio/edit.ts`):** a scene owns a block of film time, from its start to the next scene's start, and the camera keys, cursor points, actions, captions and layers that start in it. Moving a scene up or down lays the blocks back to back; duplicating a product scene inserts a copy with new ids right after it; "Scene after current" inserts the initial composition of another route (only if its evidence is current, the cut's own rule) or a free scene from a template (`intro`, `text`, `outro`; its file is written at once and committed with the next save). Inserting makes the film longer; audio keeps its film time. Each of these is one undo step.
+- **Audio (phase C):** "+ Audio" adds a file of `audio/` at the playhead (files without a row in `audio/LICENSES.md` are marked and block saving, as in the CLI). Clips show their waveform; dragging an edge trims the source (`in`/`out`); gain and fades are in the inspector. Playback mixes the clips with Web Audio using the render's parameters (`mixFilter`).
+- **Layers (phase C):** "Lift layer", then a click on the preview, adds a live layer of the product scene at the playhead (at rest, then rising). The inspector edits its keyframes. "Convert to shape" runs `ekorin layer convert` on the saved timeline, so it is disabled while there are unsaved changes. A shape layer's texts and fills are edited in place and saved as a `studio` commit. A content change shows the blocker that `ekorin cut` would show; the layer's `confirmed` note or its evidence clears it.
+- **Checks (phase C):** "Check" runs the doc 02 §7 checks on the editor's timeline, saved or not, and puts a mark on the ruler at each keyframe: green passes, amber warns, red fails. Hovering a mark lists what failed, and clicking it seeks there. Marks hide as soon as the timeline changes.
+- **Confirmations** use Studio's own dialog (the evidence lock on captions).
+
 ## 6. Tests
 
 - **Unit:** operations and their inverse, `diffTimeline`, conflict detection, stable serialization (byte-for-byte round trip).
 - **E2E (12.4):** a script edits `timeline.json` (text of `cap-1` and time of `cam-2`) using the same save function as Studio, checks for a `studio`-authored commit, asks the simulated agent for a non-conflicting change (another caption), re-renders `v002` and verifies both edits are in the cut's `source/`.
+- **UI (`src/studio/ui.test.ts`):** Chromium on gear route A, in two parts.
+  - Phase B: edit a caption in the inspector and see it in the preview; Ctrl+S gives a `studio` commit with the described message; a camera key panned by dragging and undone; an agent change arriving with a notice.
+  - Phase C: audio added with its waveform; a scene duplicated, an intro inserted from its template and moved first, then saved; checks marked on the ruler; a layer lifted from the preview, converted and its text edited, showing the content warning.
+- **E2E 12.4 (`src/cli/cut.test.ts`):** as described above, through Studio's own save endpoint. It includes the conflict case and cut `v002`.
 - **Conflict case:** the agent tries to change `cap-1` → the CLI returns a conflict exit code and writes nothing.
 - **Manual checklist before each release:** open real Studio, edit a caption, a camera keyframe, a cursor point and the music trim; save; confirm the `studio` commit and that the render reflects all four changes.
 

@@ -2,6 +2,7 @@
 //   /__ekorin/runtime/*      composition runtime, clock and fetch shim (this folder's runtime/)
 //   /__ekorin/simulator.js   src/simulator/simulator.ts with types stripped
 //   /__ekorin/composition/*  the workspace's composition/ files
+//   /__ekorin/assets/*       the workspace's assets/ (images of free scenes)
 //   /__ekorin/routes/<r>/*.json  the workspace's route contracts, seeds and steps
 //   /__ekorin/safe-area.json the safe area the checks use (brief.md + timeline video), for the preview overlay
 //   anything else            proxied to the app's dev server (same origin as the composition); HTML
@@ -19,10 +20,13 @@ const SIMULATOR = resolve(import.meta.dirname, '..', 'simulator', 'simulator.ts'
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2',
+  '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif',
 };
 const INJECT = '<script src="/__ekorin/runtime/clock.js"></script><script src="/__ekorin/runtime/shim.js"></script>';
 
-export interface CompositionServer { url: string; close(): Promise<void> }
+export interface CompositionServer { url: string; port: number; close(): Promise<void> }
+/** Extra routes served before the composition's (Ekorin Studio); true when the request was handled. */
+export type ExtraRoutes = (req: IncomingMessage, res: import('node:http').ServerResponse, url: URL, origin: string) => Promise<boolean>;
 
 /** A file inside `root`, or null when the path escapes it. */
 function inside(root: string, rel: string): string | null {
@@ -50,7 +54,7 @@ function injectHtml(html: string): string {
   return m ? html.replace(m[0], m[0] + INJECT) : INJECT + html;
 }
 
-export async function startCompositionServer(opts: { workspace: string; devUrl: string; port?: number }): Promise<CompositionServer> {
+export async function startCompositionServer(opts: { workspace: string; devUrl: string; port?: number; extra?: ExtraRoutes }): Promise<CompositionServer> {
   const dev = new URL(opts.devUrl);
   let simulatorJs: string | null = null;
 
@@ -63,6 +67,7 @@ export async function startCompositionServer(opts: { workspace: string; devUrl: 
     if (!local(req)) { res.writeHead(403).end(); return; }
     const url = new URL(req.url ?? '/', 'http://x');
     const path = decodeURIComponent(url.pathname);
+    if (opts.extra && await opts.extra(req, res, url, `http://${req.headers.host}`)) return;
     if (path === '/__ekorin/simulator.js') {
       simulatorJs ??= stripTypes(await readFile(SIMULATOR, 'utf8'));
       res.writeHead(200, { 'content-type': MIME['.js'], 'cache-control': 'no-store' }).end(simulatorJs);
@@ -80,6 +85,7 @@ export async function startCompositionServer(opts: { workspace: string; devUrl: 
     if (path.startsWith('/__ekorin/runtime/')) return sendFile(res, inside(RUNTIME, path.slice('/__ekorin/runtime/'.length)));
     if (path.startsWith('/__ekorin/composition/'))
       return sendFile(res, inside(join(opts.workspace, 'composition'), path.slice('/__ekorin/composition/'.length)));
+    if (path.startsWith('/__ekorin/assets/')) return sendFile(res, inside(join(opts.workspace, 'assets'), path.slice('/__ekorin/assets/'.length)));
     const route = path.match(/^\/__ekorin\/routes\/([a-z0-9][a-z0-9-]*)\/([\w.-]+\.json)$/);
     if (route) return sendFile(res, inside(join(opts.workspace, 'routes', route[1]), route[2]));
     if (path.startsWith('/__ekorin/')) { res.writeHead(404).end(); return; }
@@ -119,11 +125,11 @@ export async function startCompositionServer(opts: { workspace: string; devUrl: 
     socket.on('error', () => up.destroy());
   });
 
-  await new Promise<void>((r) => server.listen(opts.port ?? 0, '127.0.0.1', () => r()));
+  await new Promise<void>((r, reject) => { server.once('error', reject); server.listen(opts.port ?? 0, '127.0.0.1', () => r()); });
   const { port } = server.address() as { port: number };
   localHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
   return {
-    url: `http://127.0.0.1:${port}`,
+    url: `http://127.0.0.1:${port}`, port,
     close: () => new Promise((r) => { server.closeAllConnections(); server.close(() => r()); }),
   };
 }

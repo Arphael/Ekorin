@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseColor, contrastRatio, sampledContrast, safeArea, insideArea, keyframesOf, evaluateItem, nextVersion, SAFE_PRESETS } from './checks.ts';
+import { parseColor, contrastRatio, sampledContrast, safeArea, insideArea, keyframesOf, evaluateItem, nextVersion, occlusions, SAFE_PRESETS, type Measured } from './checks.ts';
 import { composeTimeline } from '../compose/timeline.ts';
 import type { Steps } from '../cli/steps.ts';
 
@@ -107,4 +107,42 @@ test('product text uses the smaller threshold; large text needs 3:1', () => {
 test('nextVersion never reuses a number', () => {
   assert.equal(nextVersion([]), 'v001');
   assert.equal(nextVersion(['v001', 'v003', 'previews', 'versions.json']), 'v004');
+});
+
+test('layers are checked only at rest: where they settle, mid-scene, and in other keyframes outside transitions', () => {
+  const { timeline } = composeTimeline('route-a', steps, {});
+  timeline.tracks.layers = [{ id: 'lay-1', scene: 'sc-01', source: '#card', mode: 'live', keyframes: [
+    { t: 0.5, opacity: 0 }, { t: 1, opacity: 1 }, { t: 2.5, opacity: 1 }, { t: 3, x: 100, opacity: 1 },
+  ] }];
+  timeline.tracks.captions.push({ id: 'cap-1', start: 2.5, end: 3.1, text: 'Moving past', important: true });
+  const kf = keyframesOf(timeline, { 'route-a': steps });
+  assert.deepEqual(kf.map((k) => [k.t, k.reason, k.layers]), [
+    [0, 'scene sc-01 starts', []],            // before the entrance: opacity 0
+    [1, 'layer lay-1 at rest', ['lay-1']],
+    [1.9, 'act-01 (search)', ['lay-1']],
+    [2.5, 'layer lay-1 at rest', ['lay-1']],   // mid-scene, held
+    [2.8, 'caption cap-1', []],               // in a transition: not checked
+    [3, 'layer lay-1 at rest', ['lay-1']],
+    [3.4, 'act-02 (reload)', ['lay-1']],
+  ]);
+});
+
+test('occlusion: a warning, intended with overlap, never for what the layer stands for or for captions', () => {
+  const at = (kind: Measured['kind'], id: string, x: number, label?: string): Measured => ({ kind, id, exists: true, rect: { x, y: 0, w: 100, h: 20 }, label });
+  const items = [
+    at('projection', '[data-testid="count"]', 0), at('projection', '[data-testid="card"]', 0), at('projection', '#far', 500),
+    at('caption', 'cap-1', 0), at('layer', 'layer:a:0', 0, 'layer a "Kit"'), at('layer', 'layer:b:0', 0, 'layer b "Promo"'),
+    at('projection', '#edge', 97),
+  ];
+  const r = occlusions([
+    { id: 'a', box: { x: 0, y: 0, w: 100, h: 20 }, related: ['[data-testid="card"]'] },
+    { id: 'b', box: { x: 0, y: 0, w: 100, h: 20 }, related: [], overlap: 'the promo covers the count on purpose' },
+  ], items);
+  assert.deepEqual(r.map((c) => [c.target, c.measured, c.result]), [
+    ['layer a', 'covers [data-testid="count"]', 'warn'],
+    ['layer b', 'covers [data-testid="count"]', 'intended'],
+    ['layer b', 'covers [data-testid="card"]', 'intended'],
+    ['layer b', 'covers layer a "Kit"', 'intended'],
+  ]);
+  assert.equal(r[1].threshold, 'intended: the promo covers the count on purpose');
 });

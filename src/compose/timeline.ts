@@ -2,19 +2,27 @@
 // a product scene replays its route's verified steps (fromStep = first filmed step; earlier steps are
 // applied before the scene starts) instead of loading a state snapshot.
 import type { Step, Steps } from '../cli/steps.ts';
+import type { AudioClip } from '../render/audio.ts';
+import { validateLayers, type Layer } from './layers.ts';
 
+export type ProductScene = { id: string; kind: 'product'; start: number; end: number; route: string; fromStep: string };
+/** Shown from composition/scenes/<id>.html (src/compose/scenes.ts). */
+export type FreeScene = { id: string; kind: 'free'; start: number; end: number; route?: undefined; fromStep?: undefined };
+export type Scene = ProductScene | FreeScene;
+export const productScenes = (tl: { scenes: Scene[] }) => tl.scenes.filter((s): s is ProductScene => s.kind === 'product');
 export type Ease = 'linear' | 'inOutCubic' | 'outQuint';
 export interface Timeline {
   schema: string;
   video: { width: number; height: number; fps: number; duration: number };
   projection: { viewport: [number, number]; scale: number };
-  scenes: { id: string; kind: 'product'; start: number; end: number; route: string; fromStep: string }[];
+  scenes: Scene[];
   tracks: {
     camera: { id: string; t: number; x: number; y: number; zoom: number; ease: Ease }[];
     cursor: { id: string; t: number; target?: string; offset?: [number, number]; click?: boolean; action?: string }[];
     actions: { id: string; t: number; step: string }[];
     captions: { id: string; start: number; end: number; text: string; style?: string; important?: boolean; evidence?: string }[];
-    audio: unknown[];
+    audio: AudioClip[];
+    layers?: Layer[];
   };
 }
 
@@ -99,9 +107,14 @@ export function validateTimeline(tl: Timeline, routes: Record<string, Steps>): s
   let prevEnd = 0;
   const sceneOf = (t: number) => tl.scenes.find((s) => t >= s.start && t < s.end);
   for (const s of tl.scenes) {
-    if (s.kind !== 'product') err(`${s.id}: kind must be product (free scenes are not available yet)`);
     if (!inRange(s.start) || !inRange(s.end) || s.end <= s.start || s.start < prevEnd) err(`${s.id}: start/end must be ordered, not overlap and stay within the duration`);
     prevEnd = s.end;
+    if (s.kind === 'free') {
+      if (!/^[a-z0-9][a-z0-9-]*$/.test(s.id)) err(`${s.id}: a free scene id is its file name (lowercase letters, digits and dashes)`);
+      if ('route' in s || 'fromStep' in s) err(`${s.id}: a free scene has no route or fromStep`);
+      continue;
+    }
+    if (s.kind !== 'product') { err(`${s.id}: kind must be product or free`); continue; }
     const st = routes[s.route];
     if (!st) { err(`${s.id}: route ${s.route} has no steps.json`); continue; }
     const i = st.steps.findIndex((x) => x.id === s.fromStep);
@@ -140,11 +153,12 @@ export function validateTimeline(tl: Timeline, routes: Record<string, Steps>): s
     if (!inRange(c.t)) err(`${c.id}: t outside the video`);
     if (!c.target && !c.click) err(`${c.id}: needs a target or click`);
     if (c.action && !actionIds.has(c.action)) err(`${c.id}: action ${c.action} does not exist`);
+    if (c.target && sceneOf(c.t)?.kind === 'free') err(`${c.id}: the cursor points at the product, not inside the free scene ${sceneOf(c.t)!.id}`);
   }
   for (const c of tl.tracks.captions) {
     if (!inRange(c.start) || !inRange(c.end) || c.end <= c.start) err(`${c.id}: start/end must be ordered and inside the video`);
     if (typeof c.text !== 'string' || !c.text.trim()) err(`${c.id}: text is empty`);
   }
-  if (tl.tracks.audio.length) err('audio: mixing is not available yet; leave the audio track empty');
+  errors.push(...validateLayers(tl.tracks.layers ?? [], tl.scenes));
   return errors;
 }
