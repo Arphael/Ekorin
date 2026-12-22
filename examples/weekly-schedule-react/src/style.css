@@ -38,12 +38,12 @@ h1 { margin: 0; font-size: 28px; }
 .week { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; }
 .week-head, .week-body { display: grid; grid-template-columns: 44px repeat(5, 1fr); gap: 6px; }
 .week-head span { text-align: center; font-size: 13px; font-weight: 600; color: var(--ink-2); padding-bottom: 6px; }
-.week-body { height: 560px; position: relative; }
+.week-body { height: 840px; position: relative; }
 .hours { position: relative; }
 .hours span { position: absolute; right: 4px; transform: translateY(-50%); font-size: 11px; color: var(--muted); }
 .hours span:first-child { transform: none; }
 .day { position: relative; background: repeating-linear-gradient(to bottom, #f1f5f9 0 1px, transparent 1px calc(100% / 14)); border-radius: 6px; }
-.block { position: absolute; display: flex; flex-direction: column; gap: 1px; overflow: hidden; padding: 4px 6px;
+.block { position: absolute; display: flex; flex-direction: column; gap: 1px; overflow: hidden; padding: 3px 4px; line-height: 1.2;
   background: var(--block); color: var(--block-ink); border-left: 4px solid var(--block-edge); border-radius: 6px; font-size: 11px; }
 .block-code { font-weight: 700; font-size: 12px; }
 .block.clash { background: repeating-linear-gradient(135deg, #fee2e2 0 6px, #fecaca 6px 12px); color: #7f1d1d; border: 2px solid var(--danger); border-left-width: 4px; z-index: 1; }

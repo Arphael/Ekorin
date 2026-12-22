@@ -1,0 +1,199 @@
+{
+  "format": "ekorin.steps/1",
+  "steps": [
+    {
+      "id": "open",
+      "do": "goto",
+      "value": "/build"
+    },
+    {
+      "id": "empty",
+      "expect": "text",
+      "target": "testid=credit-counter",
+      "value": "0 subjects · 0 credits"
+    },
+    {
+      "id": "mat-a",
+      "do": "check",
+      "target": "testid=group-MAT-101-A"
+    },
+    {
+      "id": "mat-tue",
+      "expect": "contains",
+      "target": "testid=block-MAT-101-A-tue",
+      "value": "09:00-10:30"
+    },
+    {
+      "id": "mat-thu",
+      "expect": "contains",
+      "target": "testid=block-MAT-101-A-thu",
+      "value": "09:00-10:30"
+    },
+    {
+      "id": "phy-b",
+      "do": "check",
+      "target": "testid=group-PHY-110-B"
+    },
+    {
+      "id": "clash",
+      "expect": "contains",
+      "target": "testid=conflict-banner",
+      "value": "MAT-101-A overlaps PHY-110-B on Tue 9:00-10:30"
+    },
+    {
+      "id": "look-clash",
+      "do": "scroll",
+      "target": "[data-clash=\"true\"]"
+    },
+    {
+      "id": "clash-blocks",
+      "expect": "count",
+      "target": "[data-clash=\"true\"]",
+      "value": "2"
+    },
+    {
+      "id": "look-next",
+      "do": "scroll",
+      "target": "testid=next-reason"
+    },
+    {
+      "id": "blocked",
+      "expect": "text",
+      "target": "testid=next-reason",
+      "value": "Resolve the clash to continue."
+    },
+    {
+      "id": "phy-c",
+      "do": "check",
+      "target": "testid=group-PHY-110-C"
+    },
+    {
+      "id": "no-clash",
+      "expect": "count",
+      "target": "[data-testid=\"conflict-banner\"]",
+      "value": "0"
+    },
+    {
+      "id": "phy-mon",
+      "expect": "visible",
+      "target": "testid=block-PHY-110-C-mon"
+    },
+    {
+      "id": "his-a",
+      "do": "check",
+      "target": "testid=group-HIS-205-A"
+    },
+    {
+      "id": "eighteen",
+      "expect": "text",
+      "target": "testid=credit-counter",
+      "value": "3 subjects · 18 credits"
+    },
+    {
+      "id": "to-student",
+      "do": "click",
+      "target": "testid=next"
+    },
+    {
+      "id": "student-url",
+      "expect": "url",
+      "value": "/student$"
+    },
+    {
+      "id": "name",
+      "do": "fill",
+      "target": "testid=student-name",
+      "value": "Theo Kasai"
+    },
+    {
+      "id": "student-id",
+      "do": "fill",
+      "target": "testid=student-id",
+      "value": "A01-2391"
+    },
+    {
+      "id": "program",
+      "do": "select",
+      "target": "testid=student-program",
+      "value": "Industrial Design"
+    },
+    {
+      "id": "email",
+      "do": "fill",
+      "target": "testid=student-email",
+      "value": "theo.kasai@valcourt.example"
+    },
+    {
+      "id": "to-review",
+      "do": "click",
+      "target": "testid=next"
+    },
+    {
+      "id": "review-url",
+      "expect": "url",
+      "value": "/review$"
+    },
+    {
+      "id": "summary",
+      "expect": "text",
+      "target": "testid=summary-student",
+      "value": "Theo Kasai · A01-2391 · Industrial Design"
+    },
+    {
+      "id": "sum-mat",
+      "expect": "visible",
+      "target": "testid=summary-MAT-101-A"
+    },
+    {
+      "id": "sum-phy",
+      "expect": "visible",
+      "target": "testid=summary-PHY-110-C"
+    },
+    {
+      "id": "sum-his",
+      "expect": "visible",
+      "target": "testid=summary-HIS-205-A"
+    },
+    {
+      "id": "save",
+      "do": "click",
+      "target": "testid=save-schedule"
+    },
+    {
+      "id": "saved-toast",
+      "expect": "text",
+      "target": "testid=toast",
+      "value": "Schedule saved"
+    },
+    {
+      "id": "saved-url",
+      "expect": "url",
+      "value": "/schedules/s-2391$"
+    },
+    {
+      "id": "reload",
+      "do": "reload"
+    },
+    {
+      "id": "still-mat",
+      "expect": "visible",
+      "target": "testid=summary-MAT-101-A"
+    },
+    {
+      "id": "still-phy",
+      "expect": "visible",
+      "target": "testid=summary-PHY-110-C"
+    },
+    {
+      "id": "still-his",
+      "expect": "visible",
+      "target": "testid=summary-HIS-205-A"
+    },
+    {
+      "id": "still-student",
+      "expect": "contains",
+      "target": "testid=summary-student",
+      "value": "Theo Kasai"
+    }
+  ]
+}

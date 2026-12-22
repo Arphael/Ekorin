@@ -5,7 +5,7 @@ const START = 7 * 60, END = 21 * 60;
 const HOURS = Array.from({ length: (END - START) / 60 + 1 }, (_, i) => 7 + i);
 const pct = (min: number) => ((min - START) / (END - START)) * 100;
 
-// Overlapping blocks sit side by side: each gets the first free lane; a day uses as many lanes as it needs.
+// Overlapping blocks stack, shifted by lane: each gets the first free lane; a day uses as many lanes as it needs.
 function layoutDay<T extends { slot: Slot }>(items: T[]): (T & { lane: number; lanes: number })[] {
   const sorted = [...items].sort((a, b) => toMinutes(a.slot.start) - toMinutes(b.slot.start));
   const laneEnds: number[] = [];

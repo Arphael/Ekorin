@@ -1,0 +1,218 @@
+{
+  "format": "ekorin.steps/1",
+  "steps": [
+    {
+      "id": "open",
+      "do": "goto",
+      "value": "/"
+    },
+    {
+      "id": "all-items",
+      "expect": "text",
+      "target": "testid=result-count",
+      "value": "24 items"
+    },
+    {
+      "id": "search-zeiss",
+      "do": "fill",
+      "target": "testid=search",
+      "value": "zeiss"
+    },
+    {
+      "id": "no-zeiss",
+      "expect": "contains",
+      "target": "testid=empty-state",
+      "value": "No gear matches 'zeiss'"
+    },
+    {
+      "id": "search-lens",
+      "do": "fill",
+      "target": "testid=search",
+      "value": "lens"
+    },
+    {
+      "id": "six-lenses",
+      "expect": "text",
+      "target": "testid=result-count",
+      "value": "6 items"
+    },
+    {
+      "id": "only-lenses",
+      "do": "click",
+      "target": "testid=category-lenses"
+    },
+    {
+      "id": "available-now",
+      "do": "check",
+      "target": "testid=available"
+    },
+    {
+      "id": "four-available",
+      "expect": "text",
+      "target": "testid=result-count",
+      "value": "4 items"
+    },
+    {
+      "id": "max-60",
+      "do": "fill",
+      "target": "testid=max-price",
+      "value": "60"
+    },
+    {
+      "id": "max-60-shown",
+      "expect": "text",
+      "target": "testid=max-price-value",
+      "value": "60 / day"
+    },
+    {
+      "id": "three-under-60",
+      "expect": "text",
+      "target": "testid=result-count",
+      "value": "3 items"
+    },
+    {
+      "id": "open-otterlens",
+      "do": "click",
+      "target": "testid=gear-g-007"
+    },
+    {
+      "id": "otterlens-name",
+      "expect": "text",
+      "target": "testid=detail-name",
+      "value": "Otterlens 35mm f/1.4"
+    },
+    {
+      "id": "otterlens-price",
+      "expect": "text",
+      "target": "testid=detail-price",
+      "value": "45 / day"
+    },
+    {
+      "id": "otterlens-two",
+      "do": "click",
+      "target": "testid=qty-plus"
+    },
+    {
+      "id": "add-otterlens",
+      "do": "click",
+      "target": "testid=add-to-selection"
+    },
+    {
+      "id": "one-line",
+      "expect": "count",
+      "target": "[data-testid=\"selection-lines\"] li",
+      "value": "1"
+    },
+    {
+      "id": "otterlens-x2",
+      "expect": "contains",
+      "target": "testid=line-g-007",
+      "value": "× 2"
+    },
+    {
+      "id": "total-90",
+      "expect": "text",
+      "target": "testid=total",
+      "value": "90 / day"
+    },
+    {
+      "id": "clear-filters",
+      "do": "click",
+      "target": "testid=clear-filters"
+    },
+    {
+      "id": "search-panel",
+      "do": "fill",
+      "target": "testid=search",
+      "value": "panel"
+    },
+    {
+      "id": "one-panel",
+      "expect": "text",
+      "target": "testid=result-count",
+      "value": "1 item"
+    },
+    {
+      "id": "open-panel",
+      "do": "click",
+      "target": "testid=gear-g-011"
+    },
+    {
+      "id": "panel-two",
+      "do": "click",
+      "target": "testid=qty-plus"
+    },
+    {
+      "id": "panel-three",
+      "do": "click",
+      "target": "testid=qty-plus"
+    },
+    {
+      "id": "add-panel",
+      "do": "click",
+      "target": "testid=add-to-selection"
+    },
+    {
+      "id": "two-lines",
+      "expect": "count",
+      "target": "[data-testid=\"selection-lines\"] li",
+      "value": "2"
+    },
+    {
+      "id": "total-174",
+      "expect": "text",
+      "target": "testid=total",
+      "value": "174 / day"
+    },
+    {
+      "id": "name-selection",
+      "do": "fill",
+      "target": "testid=selection-name",
+      "value": "Studio shoot · day 1"
+    },
+    {
+      "id": "save-selection",
+      "do": "click",
+      "target": "testid=save-selection"
+    },
+    {
+      "id": "saved-toast",
+      "expect": "text",
+      "target": "testid=toast",
+      "value": "Selection saved"
+    },
+    {
+      "id": "saved-url",
+      "expect": "url",
+      "value": "/selections/sel-101$"
+    },
+    {
+      "id": "reload",
+      "do": "reload"
+    },
+    {
+      "id": "saved-name",
+      "expect": "text",
+      "target": "testid=saved-name",
+      "value": "Studio shoot · day 1"
+    },
+    {
+      "id": "still-otterlens",
+      "expect": "contains",
+      "target": "testid=saved-line-g-007",
+      "value": "× 2"
+    },
+    {
+      "id": "still-panel",
+      "expect": "contains",
+      "target": "testid=saved-line-g-011",
+      "value": "× 3"
+    },
+    {
+      "id": "still-total",
+      "expect": "text",
+      "target": "testid=saved-total",
+      "value": "174 / day"
+    }
+  ]
+}
