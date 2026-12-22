@@ -1,5 +1,6 @@
 // What Studio knows about the timeline's elements: tracks, kinds, new ids and conflict resolution.
 import type { Timeline } from '../../src/compose/timeline.ts';
+import { shiftOp } from '../../src/studio/edit.ts';
 import { apply, applyAll, locate, merge, type Collection, type Conflict, type Op } from '../../src/studio/core.ts';
 
 export type El = { id: string; [k: string]: unknown };
@@ -39,7 +40,7 @@ export function nextId(tl: Timeline, key: Collection): string {
 /** Ops that move an element by dt seconds (spans keep their length; layers move all keyframes). */
 export function moveOps(key: Collection, e: El, dt: number): Op[] {
   const r = (n: number) => Math.round(n * 1000) / 1000;
-  if (key === 'layers') return [{ op: 'update', id: e.id, set: { keyframes: (e.keyframes as { t: number }[]).map((k) => ({ ...k, t: r(k.t + dt) })) } }];
+  if (key === 'layers') return [shiftOp(key, e, dt)]; // its hold and morph too
   if ('start' in e && 'end' in e) return [{ op: 'update', id: e.id, set: { start: r((e.start as number) + dt), end: r((e.end as number) + dt) } }];
   if ('start' in e) return [{ op: 'update', id: e.id, set: { start: r((e.start as number) + dt) } }];
   return [{ op: 'update', id: e.id, set: { t: r((e.t as number) + dt) } }];

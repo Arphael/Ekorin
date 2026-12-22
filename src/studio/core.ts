@@ -228,7 +228,8 @@ export function describe(author: string, base: Timeline, next: Timeline): string
     const keys = [...Object.keys(op.set), ...(op.unset ?? [])];
     const time = keys.find((k) => TIME_KEYS.includes(k));
     if (time && keys.length === 1 + (keys.includes('end') ? 1 : 0)) return `move ${op.id} ${fmt(was[time])}s→${fmt(op.set[time])}s`;
-    if (keys.length === 1 && keys[0] in op.set) return `edit ${op.id} ${keys[0]} ${fmt(was[keys[0]])}→${fmt(op.set[keys[0]])}`;
+    const plain = (v: unknown) => v === null || typeof v !== 'object';
+    if (keys.length === 1 && keys[0] in op.set && plain(was[keys[0]]) && plain(op.set[keys[0]])) return `edit ${op.id} ${keys[0]} ${fmt(was[keys[0]])}→${fmt(op.set[keys[0]])}`;
     return `edit ${op.id} ${keys.sort().join(', ')}`;
   });
   return `${author}: ${parts.length ? parts.join('; ') : 'no changes'}`;

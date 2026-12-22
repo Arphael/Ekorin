@@ -5,8 +5,8 @@
 // and Web Audio preview, layers lifted from the preview, and the legibility checks as marks on the ruler.
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import type { Timeline as Tl } from '../../src/compose/timeline.ts';
-import { History, locate, serialize, type Conflict, type Op } from '../../src/studio/core.ts';
-import { blocks, duplicateScene, insertBlock, liftLayer, moveScene } from '../../src/studio/edit.ts';
+import { applyAll, History, locate, serialize, type Conflict, type Op } from '../../src/studio/core.ts';
+import { addTitle, appView, blocks, duplicateScene, insertBlock, liftLayer, lookOps, moveScene, poseOps, resizeScene, titleOps, transitionOps } from '../../src/studio/edit.ts';
 import * as api from './api.ts';
 import * as audio from './audio.ts';
 import { Viewer, type ViewerApi, type ViewerMode } from './components/Viewer.tsx';
@@ -56,12 +56,13 @@ export function App() {
   const confirmAsk = useCallback((message: string) => new Promise<boolean>((done) => setAsk({ message, answer: (ok) => { setAsk(null); done(ok); } })), []);
 
   // ---------- preview ----------
-  const seekBusy = useRef(false);
+  const seekBusy = useRef(false), wanted = useRef<number | null>(null);
   const seek = useCallback(async (to: number) => {
     setT(to);
-    if (!viewerReady.current || seekBusy.current) return; // while one seek runs, later ones are skipped
+    wanted.current = to;
+    if (!viewerReady.current || seekBusy.current) return; // while one seek runs, only the last of the later ones is drawn
     seekBusy.current = true;
-    try { await viewer.current?.seek(to); } finally { seekBusy.current = false; }
+    try { while (wanted.current !== null) { const x = wanted.current; wanted.current = null; await viewer.current?.seek(x); } } finally { seekBusy.current = false; }
   }, []);
 
   const refresh = useCallback(async (next: Tl, prev: Tl | null) => {
@@ -164,6 +165,12 @@ export function App() {
     edit([{ op: 'add', collection: 'captions', element: { id, start, end, text: 'New caption' } }]);
     setSelected(id);
   }, [edit]);
+  const addTitleHere = useCallback(() => {
+    const h = history.current; if (!h) return;
+    const id = nextId(h.timeline, 'captions');
+    try { edit(addTitle(h.timeline, id, tRef.current, viewer.current?.safeBox() ?? undefined)); setSelected(id); }
+    catch (e) { setNotice({ kind: 'warn', text: (e as Error).message }); }
+  }, [edit]);
   const addCameraKey = useCallback(() => {
     const h = history.current; if (!h) return;
     const id = nextId(h.timeline, 'camera');
@@ -263,12 +270,31 @@ export function App() {
     return () => removeEventListener('beforeunload', warn);
   }, []);
 
+  // A drag in the preview is drawn as it goes, always from the last position: what comes while one is drawn waits.
+  const draft = useRef<{ next: Tl | null; busy: boolean }>({ next: null, busy: false });
+  const showDraft = useCallback(async (next: Tl) => {
+    const d = draft.current;
+    d.next = next;
+    if (d.busy) return;
+    d.busy = true;
+    try { while (d.next) { const x = d.next; d.next = null; await viewer.current?.update(x); await viewer.current?.seek(tRef.current); } } finally { d.busy = false; }
+  }, []);
+  // Lifting from a stage scene, whose app is hidden: the preview shows the app until an element is chosen.
+  const liftScene = lifting ? tl?.scenes.find((s) => t >= s.start && t < s.end) : undefined;
+  const bare = liftScene?.kind === 'product' && liftScene.stage ? liftScene.id : null;
+  useEffect(() => {
+    if (!bare) return;
+    showDraft(appView(history.current!.timeline, bare));
+    return () => { showDraft(history.current!.timeline); };
+  }, [bare, showDraft]);
+
   // ---------- viewer mode for the selection ----------
   const sel = tl && selected ? locate(tl, selected) : null;
   const mode: ViewerMode = useMemo(() => {
     if (lifting) return { kind: 'pick', label: 'Click the element to lift to a layer' };
     if (picking && sel?.collection === 'cursor') return { kind: 'pick', label: 'Click the element the cursor should point at' };
     if (sel?.collection === 'camera') { const k = sel.element as unknown as { x: number; y: number; zoom: number }; return { kind: 'camera', ...(camDraft ?? { x: k.x, y: k.y, zoom: k.zoom }) }; }
+    if (sel?.collection === 'layers' || (sel?.collection === 'captions' && (sel.element as unknown as { style?: string }).style === 'title')) return { kind: 'box', id: sel.element.id, of: sel.collection, label: 'Drag to move, drag the corner to scale' };
     return { kind: 'none' };
   }, [picking, lifting, sel, camDraft]);
   useEffect(() => { setPicking(false); setCamDraft(null); }, [selected]);
@@ -290,6 +316,7 @@ export function App() {
           <button className="btn icon" onClick={redo} disabled={!history.current?.canRedo} title="Redo (Ctrl+Shift+Z)">↷</button>
           <span className="sep" />
           <button className="btn" onClick={addCaption} title="New caption at the playhead (C)">+ Caption</button>
+          <button className="btn" onClick={addTitleHere} title="New title at the playhead, in the colors of its scene">+ Title</button>
           <button className="btn" onClick={addCameraKey} title="Camera keyframe at the playhead (M)">+ Camera key</button>
           <select className="btn" aria-label="Add audio at the playhead" value="" onChange={(e) => { if (e.target.value) addAudio(e.target.value); }}>
             <option value="">+ Audio</option>
@@ -349,6 +376,12 @@ export function App() {
             Object.assign(preview.tracks.camera.find((k) => k.id === selected)!, v);
             viewer.current?.update(preview).then(() => viewer.current?.seek(tRef.current));
           }}
+          onMove={(m, done) => {
+            const h = history.current!;
+            if (!selected) return;
+            const ops = poseOps(h.timeline, selected, tRef.current, m);
+            if (done) { draft.current.next = null; edit(ops); } else if (ops.length) showDraft(applyAll(h.timeline, ops).timeline);
+          }}
           onPick={(selector) => {
             if (lifting) { setLifting(false); const h = history.current!, id = nextId(h.timeline, 'layers'); tryEdit(() => liftLayer(h.timeline, selector, tRef.current)); if (locate(h.timeline, id)) setSelected(id); return; }
             setPicking(false); if (selected) edit([{ op: 'update', id: selected, set: { target: selector } }]);
@@ -357,7 +390,9 @@ export function App() {
       </main>
 
       <Inspector timeline={tl} selected={selected} t={t} picking={picking} dirty={dirty} onEdit={edit} onDelete={remove} onPick={setPicking}
-        onConfirm={confirmAsk} onConvert={convertLayer} onShapes={() => { viewerReady.current = false; viewer.current?.reload(); }} />
+        onConfirm={confirmAsk} onConvert={convertLayer} onSeek={(x) => { setPlaying(false); seek(x); }}
+        onTitle={(id, on) => tryEdit(() => titleOps(tl, id, on, viewer.current?.safeBox() ?? undefined))} onLook={(id, look) => tryEdit(() => lookOps(tl, id, look))}
+        onSceneLength={(id, s) => tryEdit(() => resizeScene(tl, id, s))} onTransition={(id, s) => edit(transitionOps(id, s))} onShapes={() => { viewerReady.current = false; viewer.current?.reload(); }} />
 
       <footer className="dock">
         <div className="transport">
@@ -366,7 +401,7 @@ export function App() {
           <span className="time">{fmtTime(t)} <span>/ {fmtTime(tl.video.duration)}</span></span>
           {errors.length > 0 && <details className="problems"><summary>{errors.length} problem(s) — saving is blocked</summary><ul>{errors.map((e, i) => <li key={i}>{e}</li>)}</ul></details>}
         </div>
-        <Timeline timeline={tl} t={t} selected={selected} marks={marks} onSeek={(x) => { setPlaying(false); seek(x); }} onSelect={setSelected} onEdit={edit} />
+        <Timeline timeline={tl} t={t} selected={selected} marks={marks} onSeek={(x) => { setPlaying(false); seek(x); }} onSelect={setSelected} onEdit={edit} onResizeScene={(id, s) => tryEdit(() => resizeScene(tl, id, s))} />
       </footer>
 
       {ask && (

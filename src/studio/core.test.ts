@@ -103,3 +103,8 @@ test('merge: the other side applies by id; both changing one id differently is a
   assert.deepEqual(merge(b, removed, edited).conflicts.map((c) => [c.id, c.mine]), [['cap-2', 'removed']]);
   assert.deepEqual(merge(b, edited, removed).conflicts.map((c) => [c.id, c.theirs]), [['cap-2', 'removed']]);
 });
+
+test('describe names a changed list or object without writing it out', () => {
+  const layer = (x: number) => ({ scenes: [], video: {}, projection: {}, tracks: { layers: [{ id: 'lay-01', keyframes: [{ t: 0, x }] }] } }) as never;
+  assert.equal(describe('studio', layer(1), layer(2)), 'studio: edit lay-01 keyframes');
+});

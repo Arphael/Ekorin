@@ -16,6 +16,7 @@ interface Props {
   onSeek(t: number): void;
   onSelect(id: string | null): void;
   onEdit(ops: Op[]): void;
+  onResizeScene(id: string, seconds: number): void;
 }
 
 export type Mark = { t: number; result: 'ok' | 'warn' | 'fail'; label: string };
@@ -44,7 +45,7 @@ function Waveform({ src, from, to, width }: { src: string; from: number; to: num
 const LABEL_W = 96, MIN_PX = 20, MAX_PX = 600;
 type Drag = { id: string; key: Track['key']; part: 'move' | 'start' | 'end'; x0: number; dt: number };
 
-export function Timeline({ timeline, t, selected, marks, onSeek, onSelect, onEdit }: Props) {
+export function Timeline({ timeline, t, selected, marks, onSeek, onSelect, onEdit, onResizeScene }: Props) {
   const duration = timeline.video.duration;
   const [pps, setPps] = useState(80); // pixels per second
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -68,7 +69,7 @@ export function Timeline({ timeline, t, selected, marks, onSeek, onSelect, onEdi
   function startDrag(e: React.PointerEvent, key: Track['key'], el: El, part: Drag['part']) {
     e.stopPropagation();
     onSelect(el.id);
-    if (!TRACKS.find((x) => x.key === key)!.editable) return;
+    if (!TRACKS.find((x) => x.key === key)!.editable && !(key === 'scenes' && part === 'end')) return;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     setDrag({ id: el.id, key, part, x0: e.clientX, dt: 0 });
   }
@@ -79,7 +80,8 @@ export function Timeline({ timeline, t, selected, marks, onSeek, onSelect, onEdi
     setDrag(null);
     if (!el || !dt) return;
     const r = (n: number) => Math.round(n * 1000) / 1000;
-    if (drag.part === 'move') onEdit(moveOps(drag.key, el, dt));
+    if (drag.key === 'scenes') onResizeScene(el.id, r((el.end as number) - (el.start as number) + dt));
+    else if (drag.part === 'move') onEdit(moveOps(drag.key, el, dt));
     else if (drag.key === 'audio' && drag.part === 'start') {
       const d = Math.max(dt, -(el.in as number)); // the source cannot start before 0
       onEdit([{ op: 'update', id: el.id, set: { start: r((el.start as number) + d), in: r((el.in as number) + d) } }]);
@@ -124,12 +126,13 @@ export function Timeline({ timeline, t, selected, marks, onSeek, onSelect, onEdi
                     onPointerDown={(e) => startDrag(e, track.key, el, 'move')} />
                 );
                 return (
-                  <div key={el.id} className={`clip${sel}`} style={{ left: LABEL_W + a * pps, width: Math.max(6, (b - a) * pps) }}
+                  <div key={el.id} className={`clip${sel}${track.key === 'scenes' ? ' scene-clip' : ''}`} style={{ left: LABEL_W + a * pps, width: Math.max(6, (b - a) * pps) }}
                     title={`${el.id} · ${a.toFixed(2)}–${b.toFixed(2)} s`} onPointerDown={(e) => startDrag(e, track.key, el, 'move')}>
                     {TRIMMED.has(track.key) && <span className="handle start" onPointerDown={(e) => startDrag(e, track.key, el, 'start')} />}
                     {track.key === 'audio' && <Waveform src={el.src as string} from={el.in as number} to={el.out as number} width={(b - a) * pps} />}
                     <span className="clip-text">{String(el.text ?? el.route ?? el.source ?? (el.src as string | undefined)?.split('/').at(-1) ?? el.id)}</span>
-                    {TRIMMED.has(track.key) && <span className="handle end" onPointerDown={(e) => startDrag(e, track.key, el, 'end')} />}
+                    {track.key === 'scenes' && !!el.transition && <span className="dissolve" style={{ width: (el.transition as { duration: number }).duration * pps }} title={`Dissolve, ${(el.transition as { duration: number }).duration} s`} />}
+                    {(TRIMMED.has(track.key) || track.key === 'scenes') && <span className="handle end" onPointerDown={(e) => startDrag(e, track.key, el, 'end')} />}
                     {track.key === 'layers' && (el.keyframes as { t: number }[]).map((k, i) => <i key={i} className="kf" style={{ left: (k.t - a) * pps }} />)}
                   </div>
                 );

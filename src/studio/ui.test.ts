@@ -156,7 +156,8 @@ test('studio: edit a caption live, save as studio, camera key by dragging, undo,
     await page.keyboard.press('Control+s');
     await page.locator('.status', { hasText: 'Saved' }).waitFor({ timeout: 10_000 });
     await page.getByRole('button', { name: 'Convert to shape' }).click();
-    await page.locator('.notice', { hasText: 'is now a shape' }).waitFor({ timeout: 180_000 });
+    await page.locator('.notice', { hasText: 'layer lay-01' }).waitFor({ timeout: 90_000 });
+    assert.match(await page.locator('.notice').innerText(), /is now a shape/);
     const text = page.locator('.shapes input[type=text]').first();
     await text.waitFor({ timeout: 10_000 });
     await text.fill('Edited');
@@ -164,6 +165,107 @@ test('studio: edit a caption live, save as studio, camera key by dragging, undo,
     await page.locator('.warn-box', { hasText: 'content-changed' }).waitFor({ timeout: 10_000 });
     assert.equal(git('log', '-1', '--format=%an|%s'), 'studio|studio: edit shapes of lay-01');
     if (shots) await page.screenshot({ path: join(shots, 'studio-7-shape.png') });
+
+    // ---------- premium films ----------
+    const file = () => JSON.parse(readFileSync(join(ws, 'composition', 'timeline.json'), 'utf8'));
+    const save = async () => { await page.keyboard.press('Control+s'); await page.locator('.status', { hasText: 'Saved' }).waitFor({ timeout: 10_000 }); return file(); };
+    const field = (label: string) => page.locator('.inspector .field', { has: page.getByText(label, { exact: true }) }).locator('input, select, textarea');
+    const set = async (label: string, value: string) => { await field(label).fill(value); await field(label).press('Enter'); };
+    /** Drags from the middle of a locator (or a corner of it) by dx, dy screen pixels. */
+    const drag = async (what: ReturnType<typeof page.locator>, dx: number, dy: number, during?: () => Promise<void>) => {
+      const b = (await what.boundingBox())!, x = b.x + b.width / 2, y = b.y + b.height / 2;
+      await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + dx, y + dy, { steps: 6 });
+      await during?.();
+      await page.mouse.up();
+    };
+
+    // Background: the second product scene becomes a dark stage, seen in the preview.
+    await page.locator('.scene-main', { hasText: 'sc-02' }).click();
+    await page.locator('.clip', { hasText: 'route-a' }).last().click({ position: { x: 20, y: 10 } });
+    await page.locator('.inspector h2', { hasText: 'sc-02' }).waitFor();
+    await field('Background').selectOption('dark');
+    await field('Transition in (s)').waitFor();
+    const start = file().scenes[2].start as number;
+
+    // Lift layer shows the app to choose from, then the piece comes in slowly at the center.
+    await page.getByTitle('Start', { exact: true }).click();
+    await page.locator('.scene-main', { hasText: 'sc-02' }).click();
+    await page.waitForTimeout(1000);
+    await page.getByRole('button', { name: 'Lift layer' }).click();
+    const card = composition.frameLocator('#projection').locator('[data-testid="search"]');
+    await page.waitForTimeout(2500);
+    const cb = (await card.boundingBox())!;
+    await page.mouse.click(cb.x + cb.width / 2, cb.y + cb.height / 2);
+    await page.locator('.inspector h2', { hasText: 'lay-02' }).waitFor();
+    let tlNow = await save();
+    assert.match(tlNow.scenes[2].stage.background, /#343841/);
+    const layer = () => file().tracks.layers.find((l: { id: string }) => l.id === 'lay-02');
+    assert.deepEqual([layer().source, layer().keyframes.length, layer().keyframes[1].x], ['[data-testid="search"]', 2, 540]);
+
+    // On its last keyframe: dragged and scaled in the preview, with a guide at the center; each step undoes.
+    await page.getByLabel('Go to keyframe 2').click();
+    const piece = page.locator('.edit-box');
+    await piece.waitFor();
+    const k = (await page.locator('.viewer').boundingBox())!.width / 1080;
+    await drag(piece, 100 * k, 150 * k);
+    const moved = (await save(), layer().keyframes);
+    assert.equal(moved[0].x, 540, 'the other keyframe stays');
+    assert.ok(Math.abs(moved[1].x - 640) <= 4 && Math.abs(moved[1].y - 1110) <= 4, JSON.stringify(moved[1]));
+    await page.waitForTimeout(400);
+    await drag(page.locator('.edit-handle'), 40, 12);
+    assert.ok((await save(), layer().keyframes[1].scale) > 1.05);
+    await page.waitForTimeout(400);
+    await drag(piece, -97 * k, 0, async () => { await page.locator('.guide.x').waitFor({ timeout: 3_000 }); });
+    if (shots) await page.screenshot({ path: join(shots, 'studio-8-stage.png') });
+    assert.equal((await save(), layer().keyframes[1].x), 540, 'it sticks to the center');
+    for (let i = 0; i < 3; i++) { await page.locator('.inspector h2').click(); await page.keyboard.press('Control+z'); }
+    assert.deepEqual((await save(), [layer().keyframes[1].x, layer().keyframes[1].y, layer().keyframes[1].scale]), [540, 960, 1]);
+
+    // Curves of the engine, chosen from the inspector.
+    await page.getByLabel('ease of keyframe 2').selectOption('smooth');
+
+    // A title in the colors of the scene, moved by hand; too short to be read, which the ruler marks.
+    await page.getByRole('button', { name: '+ Title' }).click();
+    await page.locator('.inspector h2', { hasText: 'cap-' }).waitFor();
+    await field('Text').fill('A title nobody has the time to read here');
+    await page.locator('.inspector h2').click();
+    const title = await field('End (s)').inputValue();
+    await set('End (s)', String(Number(await field('Start (s)').inputValue()) + 1));
+    await set('Enter (s)', '0.2'); await set('Exit (s)', '0.2');
+    await page.waitForTimeout(600);
+    await page.getByRole('button', { name: 'Check', exact: true }).click();
+    await page.locator('.mark.warn[aria-label*="reading"]').first().waitFor({ timeout: 180_000 });
+    await page.locator('.inspector h2').click();
+    await set('End (s)', title);
+
+    // Scene length and dissolve, from the timeline and the inspector; they survive a reload.
+    await page.locator('.clip.scene-clip', { hasText: 'route-a' }).last().click({ position: { x: 20, y: 10 } });
+    const length = Number(await field('Length (s)').inputValue());
+    await drag(page.locator('.clip.scene-clip.selected .handle.end'), 60, 0);
+    const longer = Number(await field('Length (s)').inputValue());
+    assert.ok(longer > length, `${longer} > ${length}`);
+    await set('Length (s)', '6');
+    await page.locator('.scene-main', { hasText: 'sc-01' }).click();
+    await page.locator('.clip.scene-clip', { hasText: 'route-a' }).first().click({ position: { x: 20, y: 10 } });
+    await field('Background').selectOption('light');
+    await page.locator('.clip.scene-clip', { hasText: 'route-a' }).last().click({ position: { x: 20, y: 10 } });
+    await set('Transition in (s)', '0.8');
+    await page.locator('.dissolve').waitFor();
+    tlNow = await save();
+    await page.reload();
+    await page.locator('.viewer-status').waitFor({ state: 'detached', timeout: 90_000 });
+    assert.deepEqual(file(), tlNow);
+    assert.deepEqual([tlNow.scenes[2].end - tlNow.scenes[2].start, tlNow.scenes[2].start, tlNow.scenes[2].transition], [6, start, { type: 'dissolve', duration: 0.8 }]);
+    assert.equal(layer().keyframes[1].ease, 'smooth');
+    const cap = tlNow.tracks.captions.at(-1);
+    assert.deepEqual([cap.style, cap.color, cap.enter], ['title', '#f4f5f7', 0.2]);
+    await page.locator('.clip.scene-clip', { hasText: 'route-a' }).last().click({ position: { x: 20, y: 10 } });
+    assert.equal(await field('Length (s)').inputValue(), '6');
+    // Pressed faster than the preview can follow, it still ends on the frame of the playhead.
+    await page.locator('.scene-main', { hasText: 'sc-02' }).click();
+    for (let i = 0; i < 75; i++) await page.keyboard.press('ArrowRight');
+    await composition.locator(`[data-caption="${cap.id}"]`).waitFor({ timeout: 10_000 });
+    if (shots) { await page.waitForTimeout(500); await page.screenshot({ path: join(shots, 'studio-9-title.png') }); }
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

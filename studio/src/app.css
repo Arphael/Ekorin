@@ -164,3 +164,13 @@ select.btn { appearance: none; padding-right: var(--space-3); }
 .hint.bad { color: var(--danger); }
 .row { display: flex; gap: var(--space-2); justify-content: flex-end; }
 .dialog.small { max-width: 420px; }
+
+/* premium films: direct edits in the preview, dissolves */
+.edit-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.edit-box { position: absolute; box-sizing: border-box; outline: 1.5px solid var(--accent); pointer-events: auto; cursor: move; touch-action: none; }
+.edit-handle { position: absolute; margin: -12px 0 0 -12px; pointer-events: auto; width: 12px; height: 12px; border-radius: 3px; background: var(--accent); border: 2px solid var(--gray-10); box-sizing: border-box; cursor: nwse-resize; touch-action: none; }
+.guide { position: absolute; background: var(--warn); }
+.guide.x { top: 0; bottom: 0; width: 1px; } .guide.y { left: 0; right: 0; height: 1px; }
+.scene-clip { cursor: pointer; }
+.dissolve { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(to bottom right, transparent 49%, color-mix(in srgb, var(--track) 75%, transparent) 50%); pointer-events: none; }
+.key-head .btn:first-child { flex: 1; justify-content: flex-start; white-space: nowrap; }
