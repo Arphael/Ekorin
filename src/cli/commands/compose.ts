@@ -11,6 +11,7 @@ import { shapeFile } from '../../compose/layers.ts';
 import { applyAgentOps, opsFile, sinceAgent } from '../../studio/agent.ts';
 import { serialize } from '../../studio/core.ts';
 import { resolve } from 'node:path';
+import { safeArea, safeBox } from '../../checks/checks.ts';
 import { SCENE_ID, TEMPLATES, sceneFile, sceneFromTemplate, validateScene, type Template } from '../../compose/scenes.ts';
 import { startCompositionServer } from '../../compose/server.ts';
 import { parseBrief } from '../../brief/brief.ts';
@@ -20,7 +21,7 @@ import { ffmpegAvailable, renderComposition } from '../../render/render.ts';
 import { mixAudio, validateAudio } from '../../render/audio.ts';
 import { licensedAudio } from './brief.ts';
 
-const INDEX_HTML = `<!doctype html>
+export const INDEX_HTML = `<!doctype html>
 <html>
 <head>
 <meta charset="utf-8">
@@ -124,10 +125,14 @@ export function writeScene(ws: string, name: Template, id: string) {
   if (!SCENE_ID.test(id)) throw new CliError('id: lowercase letters, digits and dashes');
   const file = join(ws, sceneFile(id));
   if (existsSync(file)) throw new CliError(`${sceneFile(id)} already exists`);
-  const b = (parseBrief(readFileSync(join(ws, 'brief.md'), 'utf8')).data ?? {}) as { project?: string; brand?: { colors?: unknown; logo?: unknown; cta?: unknown } };
+  const b = (parseBrief(readFileSync(join(ws, 'brief.md'), 'utf8')).data ?? {}) as { project?: string; brand?: { colors?: unknown; logo?: unknown; cta?: unknown }; campaign?: { platforms?: unknown }; video?: { safe_zone?: unknown } };
+  const timeline = join(ws, 'composition', 'timeline.json');
+  const frame = existsSync(timeline) ? readJson<Timeline>(timeline).video : undefined;
+  const box = frame && safeBox(safeArea({ platforms: b.campaign?.platforms, safe_zone: b.video?.safe_zone }, frame.width, frame.height), frame.width, frame.height);
   const str = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
   mkdirSync(join(ws, 'composition', 'scenes'), { recursive: true });
   writeFileSync(file, sceneFromTemplate(name, {
+    inset: box && { top: box.top / frame.height, right: 1 - box.right / frame.width, bottom: 1 - box.bottom / frame.height, left: box.left / frame.width },
     title: str(b.project), cta: str(b.brand?.cta), logo: str(b.brand?.logo),
     colors: Array.isArray(b.brand?.colors) ? b.brand!.colors.filter((c): c is string => typeof c === 'string') : undefined,
   }));
@@ -167,6 +172,7 @@ export function compositionErrors(ws: string, timeline: Timeline, routes: Record
   const errors = [...validateTimeline(timeline, routes), ...validateAudio(timeline.tracks.audio ?? [], {
     duration: timeline.video.duration, exists: (p) => existsSync(join(ws, p)), licensed: licensedAudio(ws),
   })];
+  for (const f of timeline.video.fonts ?? []) if (!existsSync(join(ws, f.src))) errors.push(`video.fonts: ${f.src} does not exist`);
   for (const l of timeline.tracks.layers ?? []) if (l.mode === 'shape' && !existsSync(join(ws, shapeFile(l.id)))) errors.push(`${l.id}: missing ${shapeFile(l.id)} (ekorin layer convert ${l.id})`);
   for (const s of timeline.scenes.filter((s) => s.kind === 'free')) {
     const f = join(ws, sceneFile(s.id));

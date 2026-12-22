@@ -13,7 +13,7 @@ import { formatChecks, runChecks } from '../../checks/run.ts';
 import { nextVersion } from '../../checks/checks.ts';
 import { licensedAudio } from './brief.ts';
 import { prepare, session } from './compose.ts';
-import { productScenes } from '../../compose/timeline.ts';
+import { productScenes, usesAssets } from '../../compose/timeline.ts';
 import { sceneFile, sceneTexts } from '../../compose/scenes.ts';
 import { layerBlocker, shapeDiff, shapeFile, type ShapeFile } from '../../compose/layers.ts';
 import { audioFile, mixAudio } from '../../render/audio.ts';
@@ -117,7 +117,7 @@ export async function cut(args: string[], io: Io): Promise<number> {
     mkdirSync(src);
     cpSync(join(ws, 'brief.md'), join(src, 'brief.md'));
     cpSync(join(ws, 'composition'), join(src, 'composition'), { recursive: true });
-    if (t.scenes.some((s) => s.kind === 'free') && existsSync(join(ws, 'assets'))) cpSync(join(ws, 'assets'), join(src, 'assets'), { recursive: true });
+    if (usesAssets(t) && existsSync(join(ws, 'assets'))) cpSync(join(ws, 'assets'), join(src, 'assets'), { recursive: true });
     for (const f of [...new Set(audio.map((a) => a.file)), ...(audio.length ? ['audio/LICENSES.md'] : [])]) cpSync(join(ws, f), join(src, f));
     const evidence = [];
     for (const route of Object.keys(routes)) {
@@ -167,7 +167,7 @@ function storyboard(version: string, t: { scenes: { id: string; route?: string; 
     lines.push(`## Scene ${s.id} (${s.route ?? 'free'}, ${s.start}-${s.end} s)`, '');
     for (const c of t.tracks.captions.filter((c) => c.start >= s.start && c.start < s.end)) lines.push(`- ${c.start}-${c.end} s caption: ${c.text}`);
     lines.push('');
-    for (const k of kfs.filter((k) => k.t >= s.start && k.t < s.end)) lines.push(`![${k.t.toFixed(2)} s ${k.reason}](keyframes/${k.image})`);
+    for (const k of kfs.filter((k) => k.image && k.t >= s.start && k.t < s.end)) lines.push(`![${k.t.toFixed(2)} s ${k.reason}](keyframes/${k.image})`);
     lines.push('');
   }
   return lines.join('\n');

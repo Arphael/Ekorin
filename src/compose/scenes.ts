@@ -12,11 +12,15 @@ export const sceneFile = (id: string) => `composition/scenes/${id}.html`;
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
-export interface TemplateVars { title?: string; body?: string; cta?: string; logo?: string; colors?: string[] }
+export interface TemplateVars { title?: string; body?: string; cta?: string; logo?: string; colors?: string[];
+  /** Shares of the frame (0-1) kept empty on each side: outside the safe area. */
+  inset?: { top: number; right: number; bottom: number; left: number } }
 
 /** A new scene from a template, filled from the brief. Edited by hand or by the agent afterwards. */
 export function sceneFromTemplate(name: Template, v: TemplateVars): string {
   const [bg, fg] = [v.colors?.[0] ?? '#0d1117', v.colors?.[1] ?? '#ffffff'];
+  const pc = (n: number) => Math.round(n * 1e4) / 100, i = v.inset;
+  const padding = i ? `${pc(i.top)}vh ${pc(i.right)}vw ${pc(i.bottom)}vh ${pc(i.left)}vw` : '0 10vw';
   const logo = v.logo ? `<img class="logo" src="/__ekorin/assets/${esc(v.logo.replace(/^assets\//, ''))}" alt="">` : '';
   const body = {
     intro: `${logo}\n  <h1 data-text="title">${esc(v.title ?? 'Title')}</h1>`,
@@ -32,7 +36,7 @@ export function sceneFromTemplate(name: Template, v: TemplateVars): string {
 <style>
   html, body { margin: 0; width: 100vw; height: 100vh; overflow: hidden; }
   body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4vmin;
-    background: ${bg}; color: ${fg}; font-family: system-ui, sans-serif; text-align: center; padding: 0 10vw; box-sizing: border-box; }
+    background: ${bg}; color: ${fg}; font-family: system-ui, sans-serif; text-align: center; padding: ${padding}; box-sizing: border-box; }
   h1 { font-size: 9vmin; margin: 0; }
   h2 { font-size: 7vmin; margin: 0; }
   p { font-size: 5vmin; margin: 0; line-height: 1.3; }

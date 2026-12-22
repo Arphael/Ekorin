@@ -3,7 +3,8 @@
 // then applies each timeline action at its time. The camera, cursor and captions are pure functions of t
 // (the cursor is measured on the DOM at t). The app's API is answered by window.__ekorinSim.
 import { createSimulator } from '/__ekorin/simulator.js';
-import { drawLayers, layerTexts, vectorizeSource } from './layers.js';
+import { drawLayers, hideApp, imagesOf, layerTexts, takePiece, vectorizeSource } from './layers.js';
+import { EASE, sample } from './motion.js';
 
 const SETTLE_MS = 500, PRE_STEP_MS = 300, POLL_MS = 100, POLL_MAX = 100, MOVE_S = 0.5, PULSE_S = 0.4;
 
@@ -20,7 +21,8 @@ const BASE = tl.projection.scale;
 // The camera may pan past the page's edge by up to the safe margin on that side (the stage shows there),
 // so what an app pins to its edges can still be framed inside the safe area. No safe area: no margin.
 const SAFE = await fetch('/__ekorin/safe-area.json').then((r) => (r.ok ? r.json() : null)).catch(() => null);
-const MARGIN = SAFE ? { l: SAFE.left, t: SAFE.top, r: W - SAFE.right, b: H - SAFE.bottom } : { l: 0, t: 0, r: 0, b: 0 };
+const NO_MARGIN = { l: 0, t: 0, r: 0, b: 0 };
+const SAFE_MARGIN = SAFE ? { l: SAFE.left, t: SAFE.top, r: W - SAFE.right, b: H - SAFE.bottom } : NO_MARGIN;
 
 const routes = {};
 async function loadRoutes() {
@@ -46,6 +48,19 @@ async function loadShapes() {
 await loadShapes();
 const overrides = {}; // set by ekorin layer convert while it compares live and shape
 
+// The film's own fonts (video.fonts), from the workspace; titles use the first one.
+const loaded = new Set();
+async function loadFonts() {
+  const fonts = tl.video.fonts ?? [];
+  for (const f of fonts) {
+    const key = JSON.stringify(f);
+    if (loaded.has(key)) continue;
+    document.fonts.add(await new FontFace(f.family, `url("/__ekorin/${f.src}")`, { weight: String(f.weight ?? 'normal') }).load());
+    loaded.add(key);
+  }
+  if (fonts.length) captionsEl.style.setProperty('--title-font', `"${fonts[0].family}"`);
+}
+
 // ---------- stage ----------
 const stage = document.getElementById('stage');
 const proj = document.getElementById('proj');
@@ -56,6 +71,7 @@ stage.style.width = `${W}px`;
 stage.style.height = `${H}px`;
 stage.style.setProperty('--stage-short', `${Math.min(W, H)}px`);
 captionBands();
+await loadFonts();
 
 // Where captions go (doc 02 §7): inside the safe area, clear of its cut-outs. Near the bottom (or the top,
 // for style "top"), a wide cut-out (a title bar) moves the band past it; a narrow one (an action column)
@@ -96,25 +112,11 @@ Object.assign(sceneFrame.style, { position: 'absolute', left: '0', top: '0', wid
 proj.after(sceneFrame);
 
 // ---------- pure functions of t ----------
-const EASE = {
-  linear: (p) => p,
-  inOutCubic: (p) => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2),
-  outQuint: (p) => 1 - Math.pow(1 - p, 5),
-};
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 let camKf = [...tl.tracks.camera].sort((a, b) => a.t - b.t);
 
 function camera(t) {
-  if (!camKf.length) return { x: 0.5, y: 0.5, zoom: 1 };
-  if (t <= camKf[0].t) return camKf[0];
-  for (let i = 0; i < camKf.length - 1; i++) {
-    const a = camKf[i], b = camKf[i + 1];
-    if (t <= b.t) {
-      const p = (EASE[b.ease] ?? EASE.linear)((t - a.t) / (b.t - a.t));
-      return { x: a.x + (b.x - a.x) * p, y: a.y + (b.y - a.y) * p, zoom: a.zoom + (b.zoom - a.zoom) * p };
-    }
-  }
-  return camKf[camKf.length - 1];
+  return camKf.length ? sample(camKf, ['x', 'y', 'zoom'], t) : { x: 0.5, y: 0.5, zoom: 1 };
 }
 
 // The iframe is sized viewport x scale and its <html> gets CSS zoom (doc 02 §5); the camera layer translates.
@@ -127,7 +129,8 @@ function pageColor() {
   }
   return '';
 }
-function layout(t) {
+function layout(t, staged) {
+  const MARGIN = staged ? NO_MARGIN : SAFE_MARGIN; // a piece must not be cut at the edge of the projection
   const c = camera(t);
   const s = BASE * c.zoom;
   const w = PW * s, h = PH * s;
@@ -140,6 +143,62 @@ function layout(t) {
   applyZoom(s);
   return { s, tx, ty };
 }
+
+// Stage scenes: the film's own background, light and grain behind the projection, which then shows only
+// its pieces. Built the first time one is needed.
+let backdrop = null;
+let spare = null; // the backdrop a transition leaves behind, reused by the next scene
+function newBackdrop() {
+  const el = document.createElement('div');
+  el.className = 'backdrop';
+  el.append(document.createElement('div'), grainCanvas());
+  proj.before(el);
+  return el;
+}
+function drawStage(scene, t) {
+  const on = !!scene?.stage && !Object.keys(overrides).length; // layer convert compares inside the app
+  if (on || backdrop) {
+    frame.style.background = on ? 'transparent' : '';
+    // An iframe whose color scheme differs from its page's gets an opaque background.
+    frame.style.colorScheme = on ? getComputedStyle(frame.contentDocument.documentElement).colorScheme : '';
+    hideApp(frame.contentDocument, on);
+  }
+  if (backdrop) backdrop.style.display = on ? '' : 'none';
+  if (!on) return false;
+  const { background, light, grain } = scene.stage;
+  backdrop ??= newBackdrop();
+  const [glow, noise] = backdrop.children;
+  if (!CSS.supports('background', background)) throw new Error(`${scene.id}: stage.background is not valid CSS: ${background}`);
+  backdrop.style.background = background;
+  noise.style.opacity = String(grain ?? 0);
+  glow.style.display = light ? '' : 'none';
+  if (light) {
+    const p = sample(light.keyframes.map((k) => ({ x: 0.5, y: 0.5, opacity: 1, ...k })), ['x', 'y', 'opacity'], t);
+    const r = light.size * Math.max(W, H);
+    Object.assign(glow.style, { width: `${2 * r}px`, height: `${2 * r}px`, opacity: String(p.opacity),
+      background: `radial-gradient(closest-side, ${light.color}, transparent)`, transform: `translate(${p.x * W - r}px, ${p.y * H - r}px)` });
+  }
+  return true;
+}
+
+// Fine grain keeps the slow gradients from banding in 8 bits. The same in every worker.
+function grainCanvas() {
+  const tile = new OffscreenCanvas(256, 256), g = tile.getContext('2d'), data = g.createImageData(256, 256);
+  let s = 0x2f6e2b1;
+  for (let i = 0; i < data.data.length; i += 4) {
+    s = (Math.imul(s, 1664525) + 1013904223) | 0;
+    data.data.fill(s >>> 24, i, i + 3);
+    data.data[i + 3] = 255;
+  }
+  g.putImageData(data, 0, 0);
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H;
+  const c = canvas.getContext('2d');
+  c.fillStyle = c.createPattern(tile, 'repeat');
+  c.fillRect(0, 0, W, H);
+  return canvas;
+}
+
 let currentZoom = BASE;
 function applyZoom(s) {
   currentZoom = s;
@@ -164,7 +223,7 @@ function applyDo(step) {
   if (step.target && !el) throw new Error(`step ${step.id}: ${step.target} not found`);
   switch (step.do) {
     case 'click': el.click(); break;
-    case 'fill': el.focus(); setValue(el, step.value, ['input', 'change']); break;
+    case 'fill': el.focus(); setValue(el, step.value, step.typing ? ['input'] : ['input', 'change']); break;
     case 'check': if (!el.checked) el.click(); break;
     case 'select': setValue(el, step.value, ['input', 'change']); break;
     case 'scroll': break; // the projection shows the whole viewport: the camera does the move
@@ -219,7 +278,7 @@ async function enterScene(scene) {
   const r = routes[scene.route];
   window.__ekorinSim = createSimulator(r.contract, r.seed); // fresh API state for every replay
   const from = r.steps.findIndex((s) => s.id === scene.fromStep);
-  state = { scene, ms: 0, applied: 0, base: 0 };
+  state = { scene, ms: 0, applied: 0, base: 0, held: {} };
   docOffset = 0;
   await loadDoc(urlOf(r.steps[0]));
   for (const step of r.steps.slice(1, from)) {
@@ -238,7 +297,15 @@ async function enterScene(scene) {
 
 const stepById = (route, ref) => routes[route].steps.find((s) => `routes/${route}/steps.json#${s.id}` === ref);
 const sceneAt = (t) => tl.scenes.find((s) => t >= s.start && t < s.end) ?? tl.scenes[tl.scenes.length - 1];
-const actionsOf = (scene) => tl.tracks.actions.filter((a) => a.t >= scene.start && a.t < scene.end).sort((a, b) => a.t - b.t);
+// What happens in a scene, in order: its steps, a typed fill as one step per letter spread over its seconds,
+// and the instants whose state a layer holds (after a step at the same time).
+const eventsOf = (scene) => [...tl.tracks.actions.filter((a) => a.t >= scene.start && a.t < scene.end).sort((a, b) => a.t - b.t).flatMap((a) => {
+  const step = stepById(scene.route, a.step);
+  if (!a.type) return [{ t: a.t, step }];
+  const letters = [...step.value];
+  return letters.map((_, i) => ({ t: a.t + (a.type * (i + 1)) / letters.length,
+    step: { ...step, value: letters.slice(0, i + 1).join(''), typing: i < letters.length - 1 } }));
+}), ...LAYERS.filter((l) => l.scene === scene.id && l.hold !== undefined).map((layer) => ({ t: layer.hold, layer }))].sort((a, b) => a.t - b.t);
 
 // ---------- cursor and captions ----------
 let curKf = [...tl.tracks.cursor].sort((a, b) => a.t - b.t);
@@ -284,6 +351,22 @@ function drawCaptions(t) {
     for (const c of active) captionsEl.querySelector(`[data-caption="${c.id}"]`).textContent = c.text;
     captionsEl.dataset.ids = active.map((c) => c.id).join();
   }
+  for (const c of active) if (c.style === 'title') drawTitle(captionsEl.querySelector(`[data-caption="${c.id}"]`), c, t);
+}
+
+// A title is placed by its top and its left edge, center or right edge (align), without a box. It comes in
+// over `enter` seconds and leaves over `exit`, always by fading and, by motion, rising or coming into focus.
+function drawTitle(el, c, t) {
+  const size = c.size * Math.min(W, H), align = c.align ?? 'left', motion = c.motion ?? 'rise';
+  const into = c.enter ? EASE.outQuint(clamp((t - c.start) / c.enter, 0, 1)) : 1;
+  const out = c.exit ? EASE.inOutCubic(clamp((t - (c.end - c.exit)) / c.exit, 0, 1)) : 0;
+  const dy = motion === 'rise' ? (0.35 * (1 - into) - 0.15 * out) * size : 0;
+  const blur = motion === 'blur' ? 0.2 * (1 - into + out) * size : 0;
+  Object.assign(el.style, {
+    left: `${c.x * W}px`, top: `${c.y * H}px`, fontSize: `${size}px`, textAlign: align, fontWeight: String(c.weight ?? 600),
+    color: c.color ?? '', opacity: String(into * (1 - out)), filter: blur ? `blur(${blur}px)` : '',
+    transform: `translate(${align === 'center' ? '-50%' : align === 'right' ? '-100%' : '0'}, ${dy}px)`,
+  });
 }
 
 // ---------- free scenes ----------
@@ -313,6 +396,61 @@ function showFree(on) {
 async function seek(t) {
   t = clamp(t, 0, tl.video.duration);
   const scene = sceneAt(t);
+  const { transition } = scene;
+  const p = transition ? (t - scene.start) / transition.duration : 1;
+  if (leaving?.id !== scene.id) leaving = null;
+  if (p < 1 && !leaving) {
+    // The last frame of the scene before stays as it was; that scene is replayed if it is not at hand.
+    const prev = tl.scenes[tl.scenes.indexOf(scene) - 1];
+    await show(prev, prev.end - 1 / tl.video.fps);
+    leaving = { id: scene.id, from: prev };
+    if (prev.kind === 'product' && scene.kind === 'product') {
+      leaving.host = doc().getElementById('ek-layers');
+      leaving.host?.remove();
+      [backdrop, spare] = [spare, backdrop];
+      state = null;
+    }
+  }
+  await show(scene, t);
+  await dissolve(scene, p);
+}
+
+// ---------- transitions ----------
+// The scene that leaves (leaving) fades over or under the one that comes in: a free scene is always on top of
+// the projection; between two stages, the pieces of the first move to the page of the second.
+let leaving = null;
+async function dissolve(scene, p) {
+  const on = p < 1, q = on ? EASE.inOutCubic(p) : 1;
+  const stages = on && leaving.from.kind === 'product' && scene.kind === 'product';
+  sceneFrame.style.opacity = '';
+  if (spare) { spare.style.display = stages ? '' : 'none'; spare.style.opacity = stages ? String(1 - q) : ''; }
+  if (scene.kind === 'product') frame.contentDocument.getElementById('ek-out')?.remove();
+  if (!on) return;
+  if (!stages) {
+    sceneFrame.style.visibility = 'visible';
+    proj.style.visibility = '';
+    sceneFrame.style.opacity = String(scene.kind === 'free' ? q : 1 - q);
+    cursorEl.style.visibility = 'hidden';
+    return;
+  }
+  backdrop.after(spare);
+  const coming = doc().getElementById('ek-layers');
+  if (coming) coming.style.opacity = String(q);
+  if (!leaving.host) return;
+  leaving.host.id = 'ek-out';
+  leaving.host.style.opacity = String(1 - q);
+  if (coming) coming.before(leaving.host); else doc().documentElement.append(leaving.host);
+  await painted(leaving.host);
+}
+
+// A piece taken from another page of the app may need its fonts and images again.
+async function painted(host) {
+  void host.offsetHeight;
+  await host.ownerDocument.fonts.ready;
+  await imagesOf(host);
+}
+
+async function show(scene, t) {
   const local = t - scene.start;
   if (scene.kind === 'free') {
     if (!state || state.scene.id !== scene.id) await enterFree(scene);
@@ -327,23 +465,31 @@ async function seek(t) {
   showFree(false);
   if (!state || state.scene.id !== scene.id || state.base + local * 1000 < state.ms) await enterScene(scene);
   state.scene = scene;
-  const actions = actionsOf(scene);
+  const actions = eventsOf(scene);
   while (state.applied < actions.length && actions[state.applied].t - scene.start <= local) {
     const a = actions[state.applied];
     const at = state.base + (a.t - scene.start) * 1000;
     if (at > state.ms) await advance(at);
-    const step = stepById(scene.route, a.step);
-    if (step.do === 'goto' || step.do === 'reload') await navigate(step);
+    const { step, layer } = a;
+    if (layer) {
+      await win().__ek.ready();
+      state.held[layer.id] = takePiece(doc(), layer, layer.mode, shapes[layer.id], true);
+      if (!state.held[layer.id]) throw new Error(`layer ${layer.id}: ${layer.source} is not in the app at its hold time (${layer.hold} s)`);
+    } else if (step.do === 'goto' || step.do === 'reload') await navigate(step);
     else applyDo(step);
     state.applied++;
   }
   const target = state.base + local * 1000;
   if (target > state.ms) await advance(target);
-  const { s, tx, ty } = layout(t);
+  const staged = drawStage(scene, t);
+  const { s, tx, ty } = layout(t, staged);
   lastBox = { x: tx, y: ty, w: PW * s, s };
   await win().__ek.ready();
-  await drawLayers(doc(), LAYERS.filter((l) => l.scene === scene.id), t, shapes, overrides);
-  drawCursor(t, lastBox);
+  await drawLayers(doc(), LAYERS.filter((l) => l.scene === scene.id), t, shapes, overrides,
+    staged ? { width: W, height: H, viewport: [PW, PH], scale: BASE, held: state.held } : null);
+  if (staged && Object.keys(state.held).length) await painted(doc().getElementById('ek-layers'));
+  if (staged) cursorEl.style.visibility = 'hidden'; // it points at the app, which is not shown
+  else drawCursor(t, lastBox);
   drawCaptions(t);
 }
 
@@ -355,15 +501,34 @@ function describe(el, kind, id, toStage, scale) {
   if (!el || !r || (!r.width && !r.height)) return { kind, id, exists: false };
   const cs = el.ownerDocument.defaultView.getComputedStyle(el);
   const css = parseFloat(cs.fontSize);
-  // Overflow is an HTML box notion; SVG text of shape layers has none.
-  const clips = el.namespaceURI === 'http://www.w3.org/1999/xhtml' && el.clientWidth > 0 && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1);
+  // Overflow is an HTML box notion; SVG text of shape layers has none. A title's box grows with its text
+  // (only its tight line height is exceeded); leaving the frame is the clipping check.
+  const title = kind === 'caption' && el.classList.contains('title');
+  const clips = !title && el.namespaceURI === 'http://www.w3.org/1999/xhtml' && el.clientWidth > 0 && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1);
   return {
     kind, id, exists: true, rect: toStage(r), fontPx: css * scale, cssFontPx: css,
-    bold: parseInt(cs.fontWeight, 10) >= 700, color: cs.color, overflow: clips,
+    bold: parseInt(cs.fontWeight, 10) >= 700, color: cs.color, overflow: clips, title, lines: inkLines(el).map(toStage),
     text: shownText(el).slice(0, 80),
     // Borders are not what the text sits on: the contrast samples inside them.
     inset: ['Top', 'Right', 'Bottom', 'Left'].map((s) => (parseFloat(cs[`border${s}Width`]) || 0) * scale),
   };
+}
+
+// The ink of each line of an element's text (its client rects also hold the empty space above and below the letters).
+function inkLines(el) {
+  const d = el.ownerDocument, out = [];
+  if (el.namespaceURI !== 'http://www.w3.org/1999/xhtml') return out;
+  const g = d.createElement('canvas').getContext('2d');
+  const walk = d.createTreeWalker(el, NodeFilter.SHOW_TEXT), range = d.createRange();
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+    if (!n.textContent.trim()) continue;
+    g.font = d.defaultView.getComputedStyle(n.parentElement).font;
+    const m = g.measureText(n.textContent), full = m.fontBoundingBoxAscent + m.fontBoundingBoxDescent;
+    const top = (m.fontBoundingBoxAscent - m.actualBoundingBoxAscent) / full, bottom = (m.fontBoundingBoxDescent - m.actualBoundingBoxDescent) / full;
+    range.selectNodeContents(n);
+    for (const r of range.getClientRects()) if (r.width) out.push({ left: r.left, top: r.top + r.height * top, width: r.width, height: r.height * (1 - top - bottom) });
+  }
+  return out;
 }
 
 // What a viewer reads in an element: a field shows its value or else its placeholder; a checkbox, radio,
@@ -415,7 +580,8 @@ function inspect({ selectors = [], captions = [], layers = [] }) {
   ];
 }
 
-// Text made transparent (layout unchanged) so a capture shows only what is behind it.
+// Text made transparent (layout unchanged) so a capture shows only what is behind it: without the layers
+// above it, which would be read as its background.
 const HIDE = '[data-ek-hide], [data-ek-hide] *, [data-ek-hide]::placeholder, [data-ek-hide] *::placeholder { color: transparent !important; -webkit-text-fill-color: transparent !important; fill: transparent !important; text-decoration-color: transparent !important; text-shadow: none !important; }';
 function textHidden(on, { selectors = [], captions = [], layers = [] }) {
   for (const d of [document, doc()]) {
@@ -424,6 +590,9 @@ function textHidden(on, { selectors = [], captions = [], layers = [] }) {
   const els = [...selectors.map((s) => doc().querySelector(s)), ...captions.map((id) => captionsEl.querySelector(`[data-caption="${id}"]`)),
     ...layers.map((key) => { const [, id, n] = key.split(':'); return layerTexts(doc(), id)[Number(n)]; })];
   for (const el of els) if (el) el.toggleAttribute('data-ek-hide', on);
+  const above = [...(doc().getElementById('ek-layers')?.children ?? [])];
+  for (const key of layers) while (above.length && above.shift().dataset.ekLayer !== key.split(':')[1]);
+  if (selectors.length || layers.length) for (const box of above) box.style.display = on ? 'none' : '';
   cursorEl.style.display = on ? 'none' : '';
 }
 
@@ -446,11 +615,14 @@ async function samplePixels(b64) {
 // A new timeline from Studio's editor, without reloading the page (the video size needs a reload).
 // Scenes or actions that change make the next seek replay the scene; everything else is a function of t.
 async function update(next) {
-  const replay = JSON.stringify([tl.scenes, tl.tracks.actions]) !== JSON.stringify([next.scenes, next.tracks.actions]);
+  const held = (x) => (x.tracks.layers ?? []).filter((l) => l.hold !== undefined).map((l) => [l.id, l.scene, l.source, l.mode, l.hold, l.width]);
+  const replay = JSON.stringify([tl.scenes, tl.tracks.actions, held(tl)]) !== JSON.stringify([next.scenes, next.tracks.actions, held(next)]);
+  leaving = null;
   for (const k of Object.keys(tl)) delete tl[k];
   Object.assign(tl, structuredClone(next));
   await loadRoutes();
   await loadShapes();
+  await loadFonts();
   camKf = [...tl.tracks.camera].sort((a, b) => a.t - b.t);
   curKf = [...tl.tracks.cursor].sort((a, b) => a.t - b.t);
   captionsEl.dataset.ids = '';
@@ -495,8 +667,16 @@ window.__ekc = {
     const src = layer ? doc().querySelector(layer.source) : null;
     return src ? selectors.filter((s) => { const el = doc().querySelector(s); return el && (el === src || src.contains(el) || el.contains(src)); }) : [];
   },
+  // Studio's direct edits: a title's box in stage pixels (the stage may be scaled), and the safe area.
+  captionBox: (id) => {
+    const el = captionsEl.querySelector(`[data-caption="${id}"]`);
+    if (!el) return null;
+    const r = el.getBoundingClientRect(), s = stage.getBoundingClientRect(), k = W / s.width;
+    return { x: (r.left - s.left) * k, y: (r.top - s.top) * k, w: r.width * k, h: r.height * k };
+  },
+  safeArea: SAFE,
   layerBox: (id) => {
-    const el = doc().querySelector(`[data-ek-layer="${id}"]`);
+    const el = doc().querySelector(`[data-ek-layer="${id}"], [data-ek-morph="${id}"]`);
     if (!el) return null;
     const r = el.getBoundingClientRect(), k = lastBox.w / doc().documentElement.getBoundingClientRect().width;
     return { x: lastBox.x + r.left * k, y: lastBox.y + r.top * k, w: r.width * k, h: r.height * k };

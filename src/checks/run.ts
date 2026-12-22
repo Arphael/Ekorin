@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { chromium } from 'playwright';
 import type { Timeline } from '../compose/timeline.ts';
 import type { Steps } from '../cli/steps.ts';
-import { evaluateItem, keyframesOf, occlusions, safeArea, type CheckResult, type Keyframe, type Measured, type Rgb } from './checks.ts';
+import { captionClashes, evaluateItem, hiddenShare, keyframesOf, occlusions, safeArea, timingChecks, type CheckResult, type Keyframe, type Measured, type Rgb } from './checks.ts';
 
 export const ARGS = ['--force-color-profile=srgb', '--disable-gpu', '--font-render-hinting=none', '--disable-lcd-text'];
 
@@ -52,20 +52,29 @@ export async function runChecks(o: {
         writeFileSync(join(o.imagesDir, result.image), await page.screenshot());
       }
       const items = await page.evaluate((q) => (window as unknown as { __ekc: Ekc }).__ekc.inspect(q), { selectors: kf.targets, captions: kf.captions, layers: kf.layers ?? [] });
-      const covered = occlusions(await layerBoxes(page, kf.layers ?? [], kf.targets), items);
-      // A product item under a layer gets the occlusion warning; its contrast would be read on the layer.
-      const hidden = new Set(covered.map((c) => c.measured.slice('covers '.length)));
+      const boxes = await layerBoxes(page, kf.layers ?? [], kf.targets);
       for (const item of items) {
         const checks = evaluateItem(item, { area, width, height, background: await background(page, item) });
-        result.checks.push(...(item.kind === 'projection' && hidden.has(item.label ?? item.id) ? checks.filter((c) => c.check !== 'contrast') : checks));
+        // Contrast is measured without the layers above; an item they hide whole has nothing left to read.
+        const above = item.kind === 'projection' ? boxes.filter((l) => !l.related.includes(item.id)) : item.kind === 'layer' ? boxes.slice(boxes.findIndex((l) => l.id === item.id.split(':')[1]) + 1) : [];
+        const gone = !!item.rect && hiddenShare(item.rect, above.map((l) => l.box)) >= 0.95;
+        result.checks.push(...(gone ? checks.filter((c) => c.check !== 'contrast') : checks));
       }
-      result.checks.push(...covered);
+      result.checks.push(...occlusions(boxes, items));
+      if (kf.captions.length) {
+        // A title is compared with every piece in sight, also with those that move.
+        const more = (kf.drawn ?? []).filter((id) => !kf.layers?.includes(id));
+        const texts = more.length ? await page.evaluate((q) => (window as unknown as { __ekc: Ekc }).__ekc.inspect(q), { selectors: [], captions: [], layers: more }) : [];
+        result.checks.push(...captionClashes([...items, ...texts], [...boxes, ...await layerBoxes(page, more, [])]));
+      }
       if (errors.length) result.checks.push({ check: 'page-error', target: 'composition', measured: errors.splice(0).join('; '), threshold: 'none', result: 'fail' });
       keyframes.push(result);
     }
   } finally {
     await browser.close();
   }
+  keyframes.push(...timingChecks(o.timeline));
+  keyframes.sort((a, b) => a.t - b.t);
   const ok = keyframes.every((k) => k.checks.every((c) => c.result !== 'fail'));
   return { ok, safeArea: area.preset, safeAreaSources: area.sources, keyframes };
 
@@ -98,13 +107,14 @@ export async function runChecks(o: {
   }
 }
 
+const TIMING = new Set(['pace', 'reading', 'claim']); // their limit is worth showing
 export function formatChecks(run: CheckRun): string {
   const lines = [`Safe area: ${run.safeArea}${run.safeAreaSources.length ? ` (${run.safeAreaSources.join('; ')})` : ''}`];
   for (const k of run.keyframes) {
     const failed = k.checks.filter((c) => c.result === 'fail');
     lines.push(`${failed.length ? 'FAIL' : 'ok  '} ${k.t.toFixed(2)} s  ${k.reason}${k.image ? `  (${k.image})` : ''}`);
     for (const c of failed) lines.push(`       ${c.check} ${c.target}: ${c.measured} (needs ${c.threshold})`);
-    for (const c of k.checks.filter((c) => c.result === 'warn' || c.result === 'intended')) lines.push(`       ${c.result} ${c.check} ${c.target}: ${c.measured}${c.result === 'intended' ? ` (${c.threshold})` : ''}`);
+    for (const c of k.checks.filter((c) => c.result === 'warn' || c.result === 'intended')) lines.push(`       ${c.result} ${c.check} ${c.target}: ${c.measured}${c.result === 'intended' || TIMING.has(c.check) ? ` (${c.threshold})` : ''}`);
   }
   return lines.join('\n');
 }

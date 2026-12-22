@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseColor, contrastRatio, sampledContrast, safeArea, insideArea, keyframesOf, evaluateItem, nextVersion, occlusions, SAFE_PRESETS, type Measured } from './checks.ts';
+import { parseColor, contrastRatio, sampledContrast, safeArea, safeBox, insideArea, keyframesOf, evaluateItem, nextVersion, occlusions, captionClashes, timingChecks, SAFE_PRESETS, type Measured } from './checks.ts';
 import { composeTimeline } from '../compose/timeline.ts';
+import type { Layer } from '../compose/layers.ts';
 import type { Steps } from '../cli/steps.ts';
 
 test('colors and WCAG contrast', () => {
@@ -156,4 +157,124 @@ test('occlusion: a warning, intended with overlap, never for what the layer stan
     ['layer b', 'covers layer a "Kit"', 'intended'],
   ]);
   assert.equal(r[1].threshold, 'intended: the promo covers the count on purpose');
+});
+
+test('keyframes of stage scenes, titles and typing', () => {
+  const { timeline } = composeTimeline('a', steps, {});
+  const plain = keyframesOf(timeline, { a: steps });
+  assert.ok(plain.some((k) => k.targets.length), 'a normal scene checks the app');
+  const tl = structuredClone(timeline);
+  (tl.scenes[0] as { stage?: object }).stage = { background: '#111' };
+  tl.tracks.captions = [{ id: 't', start: 1, end: 3, text: 'x', style: 'title', x: 0.5, y: 0.5, size: 0.1, enter: 0.8, exit: 0.6, important: true }];
+  tl.tracks.actions[0].type = 0.6;
+  const k = keyframesOf(tl, { a: steps });
+  assert.ok(k.every((x) => !x.targets.length && !x.before), 'the app is hidden: only its pieces are checked');
+  assert.ok(k.some((x) => x.t === 2 && x.captions.includes('t')));
+  for (const x of k) if (x.captions.includes('t')) assert.ok(x.t >= 1.8 && x.t <= 2.4, `title checked at ${x.t}, while it moves`);
+  assert.ok(k.some((x) => x.t === 2.5 && x.reason.startsWith('act-01')), 'after the last letter');
+});
+
+test('a morph is checked before and after it, never during; a scene, once its transition ends', () => {
+  const { timeline: tl } = composeTimeline('a', steps, {});
+  Object.assign(tl.scenes[0], { stage: { background: '#111' }, end: 4 });
+  tl.scenes.push({ ...tl.scenes[0], id: 'sc-02', start: 4, end: 8, transition: { type: 'dissolve', duration: 1 } } as never);
+  tl.video.duration = 8;
+  const at = (id: string, scene: string, t: number, o = {}) => ({ id, scene, source: '#x', mode: 'live' as const, keyframes: [{ t }], ...o });
+  tl.tracks.layers = [at('a', 'sc-01', 0), at('b', 'sc-01', 0, { morph: { from: 'a', start: 1, end: 3 } }), at('c', 'sc-02', 4)];
+  const k = keyframesOf(tl, { a: steps });
+  const times = (id: string) => k.filter((x) => x.layers?.includes(id)).map((x) => x.t);
+  assert.ok(times('a').includes(1) && times('a').every((t) => t <= 1), `a: ${times('a')}`);
+  assert.ok(times('b').includes(3) && times('b').every((t) => t >= 3), `b: ${times('b')}`);
+  assert.ok(times('c').length && times('c').every((t) => t >= 5), `c: ${times('c')}`);
+});
+
+// ---------- films made of pieces: titles, pace, reading time, claims ----------
+const text = (kind: Measured['kind'], id: string, x: number, o: Partial<Measured> = {}): Measured =>
+  ({ kind, id, exists: true, text: 'Some text', rect: { x, y: 0, w: 100, h: 20 }, ...o });
+const summary = (r: { check: string; target: string; measured: unknown; result: string }[]) => r.map((c) => [c.check, c.target, c.measured, c.result]);
+
+test('a title over a piece is a warning; over text that shows through, a failure', () => {
+  const title = text('caption', 'ttl', 0, { title: true });
+  const piece = (o = {}) => [{ id: 'card', box: { x: 50, y: 0, w: 300, h: 200 }, ...o }];
+  assert.deepEqual(summary(captionClashes([title], piece())), [['title-overlap', 'caption ttl', 'covers layer card', 'warn']]);
+  assert.deepEqual(captionClashes([title], piece({ overlap: 'on purpose' })).map((c) => c.result), ['intended']);
+  assert.deepEqual(captionClashes([title], [{ id: 'card', box: { x: 200, y: 0, w: 300, h: 200 } }]), [], 'next to it');
+  const onText = captionClashes([title, text('layer', 'layer:card:0', 60, { label: 'layer card "Lens"' })], piece({ overlap: 'on purpose' }));
+  assert.deepEqual(summary(onText), [['title-overlap', 'caption ttl', 'covers layer card', 'intended'], ['title-overlap', 'caption ttl', 'crosses the text of layer card "Lens"', 'fail']]);
+});
+
+test('a title is compared by its lines, not by its box; a caption with a box hides what is under it: a warning', () => {
+  const lines = [{ x: 0, y: 0, w: 100, h: 10 }, { x: 0, y: 10, w: 40, h: 10 }];
+  const under = text('projection', '#count', 60, { rect: { x: 60, y: 11, w: 30, h: 9 } });
+  assert.deepEqual(captionClashes([text('caption', 'ttl', 0, { title: true, lines }), under], []), []);
+  assert.deepEqual(summary(captionClashes([text('caption', 'cap', 0, { lines }), under], [])), [['title-overlap', 'caption cap', 'covers #count', 'warn']]);
+  assert.deepEqual(summary(captionClashes([text('caption', 'a', 0, { title: true }), text('caption', 'b', 50)], [])),
+    [['title-overlap', 'caption a', 'crosses the text of caption b', 'fail']]);
+});
+
+test('a title is measured from the moment it can be read until it leaves, also over a piece that moves', () => {
+  const { timeline: tl } = composeTimeline('a', steps, {});
+  Object.assign(tl.scenes[0], { stage: { background: '#111' } });
+  tl.tracks.captions = [{ id: 'ttl', start: 1, end: 3, text: 'x', style: 'title', x: 0.5, y: 0.5, size: 0.1, enter: 0.5, exit: 0.5 }];
+  tl.tracks.layers = [
+    { id: 'drift', scene: 'sc-01', source: '#x', mode: 'live', keyframes: [{ t: 0, x: 0 }, { t: 3.5, x: 400, ease: 'linear' }] },
+    { id: 'hidden', scene: 'sc-01', source: '#y', mode: 'live', keyframes: [{ t: 0, opacity: 0 }] },
+  ];
+  const k = keyframesOf(tl, { a: steps }).filter((x) => x.captions.includes('ttl'));
+  for (const t of [1.5, 2, 2.5]) {
+    const at = k.find((x) => x.t === t);
+    assert.deepEqual([at?.layers, at?.drawn], [[], ['drift']], `at ${t}`);
+  }
+});
+
+const film = (o: { layers?: Layer[]; captions?: object[]; camera?: object[] }) => {
+  const { timeline: tl } = composeTimeline('a', steps, { video: { format: '16:9' } });
+  Object.assign(tl.scenes[0], { stage: { background: '#111' } });
+  Object.assign(tl.tracks, { layers: o.layers ?? [], captions: o.captions ?? [], camera: o.camera ?? [] });
+  return tl;
+};
+const moving = (seconds: number, o = {}): Layer => ({ id: 'card', scene: 'sc-01', source: '#x', mode: 'live',
+  keyframes: [{ t: 1, x: 400, y: 500, ...o }, { t: 1 + seconds, x: 1360, y: 500, ease: 'cinematic', ...o }] });
+
+test('pace: a piece, a morph or a camera that moves too fast is a warning', () => {
+  const pace = (o: Parameters<typeof film>[0]) => timingChecks(film(o)).flatMap((k) => k.checks).map((c) => [c.check, c.target, c.result]);
+  assert.deepEqual(pace({ layers: [moving(0.3)] }), [['pace', 'layer card', 'warn']]);
+  assert.deepEqual(pace({ layers: [moving(1.6)] }), []);
+  assert.deepEqual(pace({ layers: [moving(0.3, { opacity: 0 })] }), [], 'nobody sees it');
+  const still = (id: string, x: number, o = {}): Layer => ({ id, scene: 'sc-01', source: '#x', mode: 'live', keyframes: [{ t: 0, x, y: 500 }], ...o });
+  assert.deepEqual(pace({ layers: [still('a', 300), still('b', 1500, { morph: { from: 'a', start: 1, end: 1.3 } })] }), [['pace', 'layer b', 'warn']]);
+  assert.deepEqual(pace({ layers: [still('a', 300), still('b', 1500, { morph: { from: 'a', start: 1, end: 3 } })] }), []);
+  const big = still('b', 1500, { morph: { from: 'a', start: 1, end: 3 } });
+  big.keyframes[0].scale = 1.9;
+  assert.deepEqual(pace({ layers: [still('a', 300), big] }), [], 'its own scale is no jump when the morph ends');
+  const cam = (zoom: number, t: number) => ({ id: `c${t}`, t, x: 0.5, y: 0.5, zoom, ease: 'inOutCubic' });
+  assert.deepEqual(pace({ camera: [cam(1, 1), cam(2, 1.3)] }), [['pace', 'camera', 'warn']]);
+  assert.deepEqual(pace({ camera: [cam(1, 1), cam(1.2, 3)] }), []);
+});
+
+test('reading: a text needs time on screen for its words, not counting its entrance and exit', () => {
+  const read = (o: object) => timingChecks(film({ captions: [{ id: 'ttl', start: 0.5, end: 3, text: 'A week that fits.', style: 'title', x: 0, y: 0, size: 0.1, ...o }] }))
+    .flatMap((k) => k.checks).map((c) => [c.check, c.target, c.result]);
+  assert.deepEqual(read({}), []);
+  assert.deepEqual(read({ end: 1.5 }), [['reading', 'caption ttl', 'warn']]);
+  assert.deepEqual(read({ enter: 1.2, exit: 1 }), [['reading', 'caption ttl', 'warn']]);
+});
+
+test('claim: a text shown before the action that proves it is a warning', () => {
+  const claim = (start: number, proof?: string) => timingChecks(film({ captions: [{ id: 'cap', start, end: start + 2, text: 'Saved', proof }] }))
+    .flatMap((k) => k.checks).map((c) => [c.check, c.target, c.result]);
+  const act = film({}).tracks.actions[0];
+  assert.deepEqual(claim(act.t, act.id), []);
+  assert.deepEqual(claim(act.t - 0.5, act.id), [['claim', 'caption cap', 'warn']]);
+  assert.deepEqual(claim(act.t - 0.5), []);
+});
+
+test('safeBox: the largest box around the vertical center line, clear of every cut-out', () => {
+  for (const [platforms, w, h] of [[['tiktok', 'reels'], 1080, 1920], [['youtube'], 1920, 1080], [['shorts'], 1080, 1920], [[], 1080, 1080]] as [string[], number, number][]) {
+    const area = safeArea({ platforms }, w, h), b = safeBox(area, w, h);
+    assert.ok(insideArea({ x: b.left, y: b.top, w: b.right - b.left, h: b.bottom - b.top }, area), platforms.join());
+    assert.ok(Math.abs(b.left + b.right - w) < 1 && b.right - b.left > w * 0.4 && b.bottom - b.top > h * 0.2, JSON.stringify(b));
+  }
+  const tt = safeBox(safeArea({ platforms: ['tiktok'] }, 1080, 1920), 1080, 1920);
+  assert.deepEqual([tt.left, tt.right, tt.top, tt.bottom].map(Math.round), [120, 960, 240, 840]);
 });

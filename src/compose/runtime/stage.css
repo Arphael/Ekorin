@@ -9,6 +9,11 @@ html, body { margin: 0; overflow: hidden; background: #0d1117; }
   font: 600 calc(var(--stage-short) * 0.045) / 1.25 system-ui, sans-serif; color: var(--caption-text, #fff);
   background: var(--caption-bg, rgba(13, 17, 23, 0.86)); text-align: center; }
 .caption.top { top: var(--cap-top, 16%); bottom: auto; left: var(--cap-top-left, 6%); right: var(--cap-top-right, 6%); }
+/* Titles (style "title"): no box; position, size, color and motion come from the timeline. */
+.caption.title { right: auto; bottom: auto; width: max-content; padding: 0; border-radius: 0; background: none; white-space: pre-line;
+  font-family: var(--title-font, system-ui), system-ui, sans-serif; line-height: 1.05; letter-spacing: -0.045em; }
+.backdrop { position: absolute; inset: 0; overflow: hidden; }
+.backdrop > * { position: absolute; left: 0; top: 0; pointer-events: none; }
 #controls { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 12px; align-items: center;
   padding: 10px 16px; background: rgba(13, 17, 23, 0.92); color: #e6edf3; font: 14px system-ui, sans-serif; }
 #controls input[type=range] { flex: 1; }

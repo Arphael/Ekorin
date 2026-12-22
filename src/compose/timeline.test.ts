@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { composeTimeline, validateTimeline, type Timeline } from './timeline.ts';
+import { composeTimeline, usesAssets, validateTimeline, type Timeline } from './timeline.ts';
 import type { Steps } from '../cli/steps.ts';
 
 const steps: Steps = {
@@ -96,4 +96,74 @@ test('an action before its scene fromStep is rejected', () => {
   const t = base();
   t.scenes[0].fromStep = 'detail';
   assert.match(validateTimeline(t, routes).join(), /act-01.*before the scene starts/);
+});
+
+const errorsOf = (mutate: (t: any) => void) => { const t = base(); mutate(t); return validateTimeline(t, routes).join('\n'); };
+
+test('a stage scene shows pieces on its own background', () => {
+  const stage = { background: 'linear-gradient(#1b1d22, #0e0f12)', grain: 0.03,
+    light: { color: 'rgba(92,128,255,.3)', size: 0.5, keyframes: [{ t: 0, x: 0.2, y: 0.5, opacity: 0 }, { t: 2, x: 0.8, y: 0.5, ease: 'smooth' }] } };
+  assert.equal(errorsOf((t) => { t.scenes[0].stage = stage; }), '');
+  assert.match(errorsOf((t) => { t.scenes[0].stage = {}; }), /sc-01: stage.background/);
+  assert.match(errorsOf((t) => { t.scenes[0].stage = { background: 'url(https://x.test/a.png)' }; }), /sc-01: stage.background/);
+  assert.match(errorsOf((t) => { t.scenes[0].stage = { ...stage, grain: 2 }; }), /sc-01: stage.grain/);
+  assert.match(errorsOf((t) => { t.scenes[0].stage = { ...stage, light: { ...stage.light, keyframes: [{ t: 0, x: 0, y: 0, ease: 'bounce' }] } }; }), /sc-01: stage.light.*ease/);
+  assert.match(errorsOf((t) => { t.scenes[0].stage = stage; t.projection.scale = 1; }), /sc-01: .*cover the frame/);
+  assert.match(errorsOf((t) => { t.scenes[0].end = 3; t.tracks.actions = []; t.tracks.cursor = []; t.scenes.push({ id: 'outro', kind: 'free', start: 3, end: 4, stage }); }), /outro: a free scene has no stage/);
+});
+
+test('titles: position, size, entrance and exit are validated, and only titles have them', () => {
+  const title = { id: 'ttl-1', start: 0, end: 3, text: 'Find it.', style: 'title', x: 0.5, y: 0.4, size: 0.12, align: 'center', enter: 0.8, exit: 0.6, motion: 'rise', weight: 600, color: '#f4f5f7' };
+  const put = (o: object) => errorsOf((t) => { t.tracks.captions = [{ ...title, ...o }]; });
+  assert.equal(put({}), '');
+  assert.match(put({ x: undefined }), /ttl-1: x/);
+  assert.match(put({ y: 1.2 }), /ttl-1: y/);
+  assert.match(put({ size: 0 }), /ttl-1: size/);
+  assert.match(put({ align: 'middle' }), /ttl-1: align/);
+  assert.match(put({ motion: 'bounce' }), /ttl-1: motion/);
+  assert.match(put({ enter: 2, exit: 2 }), /ttl-1: enter and exit/);
+  assert.match(put({ color: 'red;x' }), /ttl-1: color/);
+  assert.match(put({ style: 'top' }), /ttl-1: .*only for style title/);
+});
+
+test('fonts are workspace files with a license', () => {
+  const font = { family: 'Inter', src: 'assets/inter-600.woff2', weight: 600, license: 'OFL-1.1' };
+  const put = (o: object) => errorsOf((t) => { t.video.fonts = [{ ...font, ...o }]; });
+  assert.equal(put({}), '');
+  assert.equal(usesAssets(base()), false);
+  assert.equal(usesAssets({ ...base(), video: { ...base().video, fonts: [font] } }), true);
+  assert.match(put({ src: 'https://x.test/a.woff2' }), /video.fonts.*src/);
+  assert.match(put({ src: 'assets/../x.woff2' }), /video.fonts.*src/);
+  assert.match(put({ license: '' }), /video.fonts.*license/);
+});
+
+test('typing: only for fill, and done before the next action', () => {
+  assert.equal(errorsOf((t) => { t.tracks.actions[0].type = 1.2; }), '');
+  assert.match(errorsOf((t) => { t.tracks.actions[0].type = 1.6; }), /act-01: type/);
+  assert.match(errorsOf((t) => { t.tracks.actions[0].type = 0; }), /act-01: type/);
+  assert.match(errorsOf((t) => { t.tracks.actions[1].type = 0.5; }), /act-02: type.*fill/);
+});
+
+test('transitions: a previous scene that ends there, and a stage on both sides of two product scenes', () => {
+  const stage = { background: '#111' };
+  const two = (a: object, b: object) => errorsOf((t) => {
+    t.tracks.actions = []; t.tracks.cursor = [];
+    t.scenes = [{ ...t.scenes[0], end: 3, ...a }, { ...t.scenes[0], id: 'sc-02', start: 3, end: 6, transition: { type: 'dissolve', duration: 1 }, ...b }];
+  });
+  assert.equal(two({ stage }, { stage }), '');
+  assert.match(two({}, { stage }), /sc-02: a transition between two product scenes needs a stage in both/);
+  assert.match(two({ stage, end: 2.5 }, { stage }), /sc-02: a transition needs a scene that ends where this one starts/);
+  assert.match(two({ stage }, { stage, transition: { type: 'dissolve', duration: 3 } }), /sc-02: transition.duration/);
+  assert.match(two({ stage }, { stage, transition: { type: 'wipe', duration: 1 } }), /sc-02: transition.type/);
+  assert.match(errorsOf((t) => { t.scenes[0].transition = { type: 'dissolve', duration: 1 }; }), /sc-01: a transition needs a scene/);
+  assert.match(errorsOf((t) => {
+    t.tracks.actions = []; t.tracks.cursor = [];
+    t.scenes = [{ id: 'one', kind: 'free', start: 0, end: 3 }, { id: 'two', kind: 'free', start: 3, end: 6, transition: { type: 'dissolve', duration: 1 } }];
+  }), /two: a transition between two free scenes is not supported/);
+});
+
+test('the proof of a caption is an action of the timeline', () => {
+  const put = (proof: unknown) => errorsOf((t) => { t.tracks.captions = [{ id: 'cap', start: 1, end: 2, text: 'Saved', proof: proof as string }]; });
+  assert.equal(put('act-01'), '');
+  assert.match(put('act-99'), /cap: proof: action act-99 does not exist/);
 });

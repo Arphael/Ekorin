@@ -241,7 +241,7 @@ function controlText(d, el, cs, R) {
   for (const p of ['font', 'letterSpacing', 'textTransform', 'textAlign', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft',
     'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth', 'boxSizing', 'lineHeight', 'textIndent']) box.style[p] = cs[p];
   Object.assign(box.style, {
-    position: 'absolute', left: `${r.left + d.defaultView.scrollX}px`, top: `${r.top + d.defaultView.scrollY}px`, margin: '0',
+    position: 'absolute', left: `${r.left + d.defaultView.scrollX / zoomOf(d)}px`, top: `${r.top + d.defaultView.scrollY / zoomOf(d)}px`, margin: '0',
     width: `${r.width}px`, height: `${r.height}px`, borderStyle: 'solid', borderColor: 'transparent', visibility: 'hidden', overflow: 'hidden',
     whiteSpace: tag === 'textarea' ? 'pre-wrap' : 'pre', display: tag === 'textarea' ? 'block' : 'flex', alignItems: 'center',
     boxSizing: 'border-box',

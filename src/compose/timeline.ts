@@ -4,23 +4,43 @@
 import type { Step, Steps } from '../cli/steps.ts';
 import type { AudioClip } from '../render/audio.ts';
 import { validateLayers, type Layer } from './layers.ts';
+import { EASES } from './runtime/motion.js';
 
-export type ProductScene = { id: string; kind: 'product'; start: number; end: number; route: string; fromStep: string };
+/** Behind the pieces of a stage scene. The light's x and y (0-1) are its center; size (its radius) is a share of the long side. */
+export interface Stage {
+  background: string; grain?: number;
+  light?: { color: string; size: number; keyframes: { t: number; x?: number; y?: number; opacity?: number; ease?: Ease }[] };
+}
+/** From the scene before, which must end where this one starts. Seconds, at the beginning of this scene. */
+export interface Transition { type: 'dissolve'; duration: number }
+/** With `stage`, the app is hidden and only its layers show, placed freely in the frame. */
+export type ProductScene = { id: string; kind: 'product'; start: number; end: number; route: string; fromStep: string; stage?: Stage; transition?: Transition };
 /** Shown from composition/scenes/<id>.html (src/compose/scenes.ts). */
-export type FreeScene = { id: string; kind: 'free'; start: number; end: number; route?: undefined; fromStep?: undefined };
+export type FreeScene = { id: string; kind: 'free'; start: number; end: number; route?: undefined; fromStep?: undefined; transition?: Transition };
 export type Scene = ProductScene | FreeScene;
 export const productScenes = (tl: { scenes: Scene[] }) => tl.scenes.filter((s): s is ProductScene => s.kind === 'product');
-export type Ease = 'linear' | 'inOutCubic' | 'outQuint';
+export type Ease = 'linear' | 'inOutCubic' | 'outQuint' | 'cinematic' | 'smooth';
+export interface Font { family: string; src: string; weight?: number; license: string }
+export interface Caption {
+  id: string; start: number; end: number; text: string; style?: string; important?: boolean; evidence?: string;
+  /** The action that proves what it says: showing it earlier is a warning. */
+  proof?: string;
+  /** Style title only: x and y (0-1) of its top and, by align, its left, center or right; size, a share of the short side. */
+  x?: number; y?: number; size?: number; align?: 'left' | 'center' | 'right'; weight?: number; color?: string;
+  /** Seconds coming in and leaving, inside start-end. */
+  enter?: number; exit?: number; motion?: 'rise' | 'fade' | 'blur';
+}
 export interface Timeline {
   schema: string;
-  video: { width: number; height: number; fps: number; duration: number };
+  video: { width: number; height: number; fps: number; duration: number; fonts?: Font[] };
   projection: { viewport: [number, number]; scale: number };
   scenes: Scene[];
   tracks: {
     camera: { id: string; t: number; x: number; y: number; zoom: number; ease: Ease }[];
     cursor: { id: string; t: number; target?: string; offset?: [number, number]; click?: boolean; action?: string }[];
-    actions: { id: string; t: number; step: string }[];
-    captions: { id: string; start: number; end: number; text: string; style?: string; important?: boolean; evidence?: string }[];
+    /** type: seconds a fill takes, letter by letter. */
+    actions: { id: string; t: number; step: string; type?: number }[];
+    captions: Caption[];
     audio: AudioClip[];
     layers?: Layer[];
   };
@@ -29,7 +49,6 @@ export interface Timeline {
 const SCHEMA = 'ekorin.timeline/1';
 const FORMATS: Record<string, [number, number]> = { '9:16': [1080, 1920], '16:9': [1920, 1080], '1:1': [1080, 1080], '4:5': [1080, 1350] };
 const FPS = [24, 25, 30, 50, 60];
-const EASES = ['linear', 'inOutCubic', 'outQuint'];
 const FIRST_ACTION = 1.5, GAP = 1.5, LEAD = 0.6, TAIL = 2;
 const CLICKS = new Set(['click', 'fill', 'check', 'select']);
 
@@ -85,7 +104,63 @@ export function composeTimeline(route: string, steps: Steps, brief: BriefLike) {
 // ---------- validation ----------
 
 const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
+const between = (v: unknown, lo: number, hi: number) => num(v) && (v as number) >= lo && (v as number) <= hi;
+/** A CSS value written into a style: no declarations of its own and nothing loaded from elsewhere. */
+export const cssValue = (v: unknown) => typeof v === 'string' && !!v.trim() && !/[;{}]|url\(|image-set\(/i.test(v);
 const STEP_REF = /^routes\/([a-z0-9][a-z0-9-]*)\/steps\.json#(.+)$/;
+
+function stageErrors(s: ProductScene, tl: Timeline): string[] {
+  const g = s.stage!, out: string[] = [];
+  if (!cssValue(g.background)) out.push('stage.background: a CSS color or gradient (no url)');
+  if (g.grain !== undefined && !between(g.grain, 0, 1)) out.push('stage.grain must be between 0 and 1');
+  const [w, h] = tl.projection?.viewport ?? [0, 0], scale = tl.projection?.scale;
+  if (w * scale < tl.video.width || h * scale < tl.video.height) out.push('a stage needs a projection (viewport x scale) that can cover the frame');
+  const l = g.light;
+  if (l !== undefined) {
+    if (!cssValue(l.color)) out.push('stage.light.color: a CSS color');
+    if (!between(l.size, 0.01, 2)) out.push('stage.light.size must be between 0.01 and 2');
+    if (!Array.isArray(l.keyframes) || !l.keyframes.length) out.push('stage.light needs at least one keyframe');
+    else l.keyframes.forEach((k, i) => {
+      if (!between(k.t, s.start, s.end)) out.push(`stage.light keyframe t ${k.t} is outside its scene`);
+      if (i && k.t <= l.keyframes[i - 1].t) out.push('stage.light keyframes must be in time order');
+      for (const key of ['x', 'y'] as const) if (k[key] !== undefined && !num(k[key])) out.push(`stage.light ${key} must be a number`);
+      if (k.opacity !== undefined && !between(k.opacity, 0, 1)) out.push('stage.light opacity must be between 0 and 1');
+      if (k.ease !== undefined && !EASES.includes(k.ease)) out.push(`stage.light ease must be one of ${EASES.join(', ')}`);
+    });
+  }
+  return out;
+}
+
+/** Why a scene cannot dissolve from the one before it. */
+export function transitionErrors(s: Scene, prev: Scene | undefined): string[] {
+  const { type, duration } = s.transition!, out: string[] = [];
+  if (type !== 'dissolve') out.push('transition.type must be dissolve');
+  if (!num(duration) || duration <= 0 || duration >= s.end - s.start) out.push('transition.duration must be above 0 and shorter than the scene');
+  if (!prev || prev.end !== s.start) out.push('a transition needs a scene that ends where this one starts');
+  else if (prev.kind === 'free' && s.kind === 'free') out.push('a transition between two free scenes is not supported');
+  else if (prev.kind === 'product' && s.kind === 'product' && !(prev.stage && s.stage)) out.push('a transition between two product scenes needs a stage in both');
+  return out;
+}
+
+export const TITLE_KEYS = ['x', 'y', 'size', 'align', 'weight', 'color', 'enter', 'exit', 'motion'] as const;
+function titleErrors(c: Caption): string[] {
+  const used = TITLE_KEYS.filter((k) => c[k] !== undefined);
+  if (c.style !== 'title') return used.length ? [`${used.join(', ')}: only for style title`] : [];
+  const out: string[] = [];
+  if (!between(c.x, 0, 1)) out.push('x must be between 0 and 1');
+  if (!between(c.y, 0, 1)) out.push('y must be between 0 and 1');
+  if (!num(c.size) || c.size! <= 0 || c.size! > 1) out.push('size must be above 0 and at most 1');
+  if (c.align !== undefined && !['left', 'center', 'right'].includes(c.align)) out.push('align must be left, center or right');
+  if (c.motion !== undefined && !['rise', 'fade', 'blur'].includes(c.motion)) out.push('motion must be rise, fade or blur');
+  if (c.weight !== undefined && !between(c.weight, 1, 1000)) out.push('weight must be between 1 and 1000');
+  if (c.color !== undefined && !cssValue(c.color)) out.push('color: a CSS color');
+  const enter = c.enter ?? 0, exit = c.exit ?? 0;
+  if (!num(enter) || !num(exit) || enter < 0 || exit < 0 || enter + exit >= c.end - c.start) out.push('enter and exit must be seconds that leave time to read in between');
+  return out;
+}
+
+/** The composition uses files of the workspace's assets/ (a cut keeps a copy of them). */
+export const usesAssets = (tl: Timeline) => tl.scenes.some((s) => s.kind === 'free') || !!tl.video.fonts?.length;
 
 export function validateTimeline(tl: Timeline, routes: Record<string, Steps>): string[] {
   const errors: string[] = [];
@@ -95,6 +170,12 @@ export function validateTimeline(tl: Timeline, routes: Record<string, Steps>): s
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 240 || height < 240) err('video.width/height: integers of at least 240');
   if (!FPS.includes(fps)) err(`video.fps: one of ${FPS.join(', ')}`);
   if (!num(duration) || duration <= 0) err('video.duration: seconds above 0');
+  for (const f of tl.video?.fonts ?? []) {
+    if (typeof f.family !== 'string' || !/^[\w -]+$/.test(f.family)) err('video.fonts: family: letters, digits, spaces and dashes');
+    if (typeof f.src !== 'string' || !/^assets\/[\w./-]+\.woff2$/.test(f.src) || f.src.includes('..')) err('video.fonts: src: a .woff2 file inside assets/');
+    if (typeof f.license !== 'string' || !f.license.trim()) err('video.fonts: license: the font needs one');
+    if (f.weight !== undefined && !between(f.weight, 1, 1000)) err('video.fonts: weight must be between 1 and 1000');
+  }
   const vp = tl.projection?.viewport;
   if (!Array.isArray(vp) || vp.length !== 2 || !vp.every((n) => Number.isInteger(n) && n > 0)) err('projection.viewport: [width, height]');
   if (!num(tl.projection?.scale) || tl.projection.scale <= 0) err('projection.scale: a number above 0');
@@ -106,15 +187,18 @@ export function validateTimeline(tl: Timeline, routes: Record<string, Steps>): s
 
   let prevEnd = 0;
   const sceneOf = (t: number) => tl.scenes.find((s) => t >= s.start && t < s.end);
-  for (const s of tl.scenes) {
+  for (const [n, s] of tl.scenes.entries()) {
+    if (s.transition) for (const e of transitionErrors(s, tl.scenes[n - 1])) err(`${s.id}: ${e}`);
     if (!inRange(s.start) || !inRange(s.end) || s.end <= s.start || s.start < prevEnd) err(`${s.id}: start/end must be ordered, not overlap and stay within the duration`);
     prevEnd = s.end;
     if (s.kind === 'free') {
       if (!/^[a-z0-9][a-z0-9-]*$/.test(s.id)) err(`${s.id}: a free scene id is its file name (lowercase letters, digits and dashes)`);
       if ('route' in s || 'fromStep' in s) err(`${s.id}: a free scene has no route or fromStep`);
+      if ('stage' in s) err(`${s.id}: a free scene has no stage`);
       continue;
     }
     if (s.kind !== 'product') { err(`${s.id}: kind must be product or free`); continue; }
+    if (s.stage) for (const e of stageErrors(s, tl)) err(`${s.id}: ${e}`);
     const st = routes[s.route];
     if (!st) { err(`${s.id}: route ${s.route} has no steps.json`); continue; }
     const i = st.steps.findIndex((x) => x.id === s.fromStep);
@@ -132,7 +216,8 @@ export function validateTimeline(tl: Timeline, routes: Record<string, Steps>): s
 
   const actionIds = new Set<string>();
   let last: { scene: string; index: number } | null = null;
-  for (const a of [...tl.tracks.actions].sort((x, y) => x.t - y.t)) {
+  const sorted = [...tl.tracks.actions].sort((x, y) => x.t - y.t);
+  for (const [n, a] of sorted.entries()) {
     actionIds.add(a.id);
     if (!num(a.t) || a.t < 0 || a.t >= duration) { err(`${a.id}: t must be inside the video`); continue; }
     const m = a.step?.match(STEP_REF);
@@ -147,6 +232,10 @@ export function validateTimeline(tl: Timeline, routes: Record<string, Steps>): s
     if (index < st.steps.findIndex((x) => x.id === scene.fromStep)) err(`${a.id}: ${m[2]} comes before the scene starts (fromStep ${scene.fromStep})`);
     if (last && last.scene === scene.id && index <= last.index) err(`${a.id}: actions must follow the step order of the route`);
     last = { scene: scene.id, index };
+    if (a.type === undefined) continue;
+    const limit = Math.min(scene.end, sorted[n + 1]?.t ?? Infinity);
+    if (step.do !== 'fill' || !step.value) err(`${a.id}: type is only for fill steps with a text`);
+    else if (!num(a.type) || a.type <= 0 || a.t + a.type >= limit) err(`${a.id}: type must be above 0 and end before the next action and the end of the scene`);
   }
 
   for (const c of tl.tracks.cursor) {
@@ -158,6 +247,8 @@ export function validateTimeline(tl: Timeline, routes: Record<string, Steps>): s
   for (const c of tl.tracks.captions) {
     if (!inRange(c.start) || !inRange(c.end) || c.end <= c.start) err(`${c.id}: start/end must be ordered and inside the video`);
     if (typeof c.text !== 'string' || !c.text.trim()) err(`${c.id}: text is empty`);
+    if (c.proof !== undefined && !actionIds.has(c.proof)) err(`${c.id}: proof: action ${c.proof} does not exist`);
+    for (const e of titleErrors(c)) err(`${c.id}: ${e}`);
   }
   errors.push(...validateLayers(tl.tracks.layers ?? [], tl.scenes));
   return errors;

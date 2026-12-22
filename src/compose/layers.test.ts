@@ -46,3 +46,35 @@ test('fidelity guard: presentation edits pass, content edits block until evidenc
   assert.match(layerBlocker(layer({ mode: 'shape', evidence: 'missing.json' }), edited, () => false)!, /content-changed/);
   assert.equal(layerBlocker(layer({ mode: 'shape', confirmed: 'illustrative number' }), edited, () => false), null);
 });
+
+test('morph.swap is true or false', () => {
+  const stage = [{ ...scenes[0], stage: { background: '#111' } }];
+  const put = (swap: unknown) => validateLayers([layer({ id: 'a' }), layer({ id: 'b', morph: { from: 'a', start: 1, end: 2, swap } } as never)], stage).join('\n');
+  assert.equal(put(true), '');
+  assert.match(put('yes'), /b: morph.swap must be true or false/);
+});
+
+test('piece options: shadow, order, delay, crop, reveal and blur', () => {
+  const ok = layer({ shadow: 'studio', order: 2, delay: 0.3, background: '#fff', radius: 14, crop: { top: 60, left: -12 }, revealFrom: 'left',
+    keyframes: [{ t: 1, blur: 12, reveal: 0 }, { t: 2, ease: 'cinematic' }, { t: 3, x: 5, ease: 'smooth' }] } as never);
+  assert.deepEqual(validateLayers([ok], scenes), []);
+  const e = validateLayers([layer({ shadow: 'big', order: 'x', delay: 4, background: 'url(x)', radius: -1, crop: { top: 'x' }, revealFrom: 'middle', keyframes: [{ t: 1, blur: -1, reveal: 2 }, { t: 2 }] } as never)], scenes).join('\n');
+  for (const m of ['shadow', 'order', 'delay', 'background', 'radius', 'crop', 'revealFrom', 'blur', 'reveal must']) assert.ok(e.includes(`lay-1: ${m}`), `${m}\n${e}`);
+});
+
+test('hold, morph, width and fade belong to stage scenes and stay inside them', () => {
+  const staged = [{ ...scenes[0], stage: { background: '#111' } }, { ...scenes[0], id: 'sc-02', start: 5, end: 9, stage: { background: '#111' } }];
+  const a = layer({ id: 'a', hold: 2 }), b = layer({ id: 'b', width: 300, fade: 0.4, morph: { from: 'a', start: 2, end: 3, ease: 'cinematic' } });
+  assert.deepEqual(validateLayers([a, b], staged), []);
+  const bad = (l: Partial<Layer>, more: Layer[] = [], sc = staged) => validateLayers([a, layer({ id: 'b', ...l }), ...more], sc).join('\n');
+  assert.match(validateLayers([a, b], scenes).join('\n'), /a: hold needs a scene with a stage[^]*b: morph needs a scene with a stage/);
+  assert.match(bad({ hold: 7 }), /b: hold/);
+  assert.match(bad({ width: 0 }), /b: width/);
+  assert.match(bad({ fade: 2 }), /b: fade/);
+  assert.match(bad({ morph: { from: 'zz', start: 2, end: 3 } }), /b: morph.from/);
+  assert.match(bad({ morph: { from: 'b', start: 2, end: 3 } }), /b: morph.from/);
+  assert.match(bad({ morph: { from: 'a', start: 3, end: 3 } }), /b: morph.start/);
+  assert.match(bad({ morph: { from: 'a', start: 2, end: 3, ease: 'smooth' } }), /b: morph.ease/);
+  assert.match(bad({ morph: { from: 'a', start: 2, end: 3 } }, [layer({ id: 'c', morph: { from: 'a', start: 3, end: 4 } })]), /c: a already turns into b/);
+  assert.match(bad({ morph: { from: 'a', start: 2, end: 3 } }, [layer({ id: 'c', morph: { from: 'b', start: 2.5, end: 4 } })]), /c: morph.start.*b/);
+});

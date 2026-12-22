@@ -22,6 +22,12 @@ test('templates fill the brief values, escaped, and only the text body is a clai
   assert.match(validateScene('t', text.replace('data-evidence=""', 'data-evidence="routes/x/verify.json"'), exists)[0], /evidence routes\/x\/verify\.json does not exist/);
 });
 
+test('a template keeps its texts inside the insets it is given', () => {
+  const html = sceneFromTemplate('intro', { inset: { top: 0.14, right: 0.111, bottom: 0.5625, left: 0.111 } });
+  assert.match(html, /padding: 14vh 11\.1vw 56\.25vh 11\.1vw;/);
+  assert.match(sceneFromTemplate('intro', {}), /padding: 0 10vw;/);
+});
+
 test('a free scene is self-contained and shows no product UI', () => {
   const bad = (html: string) => validateScene('s', `<html><body>${html}</body></html>`, exists);
   assert.match(bad('<script>1</script>')[0], /no scripts, iframes/);
