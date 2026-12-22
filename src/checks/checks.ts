@@ -67,8 +67,8 @@ export const SAFE_PRESETS: Record<string, { vertical?: Preset; square?: Preset; 
     exclude: [[520 / 720, 560 / 1280, 1, 1]], source: 'TikTok In-Feed Standard safe zone template, 720x1280' } },
   shorts: { vertical: YT_VERTICAL, square: YT_SQUARE },
   youtube: { vertical: YT_VERTICAL, square: YT_SQUARE, horizontal: YT_HORIZONTAL },
-  // Meta publishes no numbers on its current pages; these are the widely repeated Reels-ads figures.
-  reels: { vertical: { top: 0.14, left: 0.06, right: 0.06, bottom: 0.35, source: 'Meta Reels ads 14/35/6 % (secondary sources, not on a Meta page)' } },
+  // Meta's Ads Guide, video on Instagram Reels (read 2026-12-22): at least 14 % top, 35 % bottom, 6 % on each side.
+  reels: { vertical: { top: 0.14, left: 0.06, right: 0.06, bottom: 0.35, source: 'Meta Ads Guide, Instagram Reels video (facebook.com/business/ads-guide/update/video/instagram-reels)' } },
   'instagram-feed': {}, linkedin: {}, x: {},
 };
 

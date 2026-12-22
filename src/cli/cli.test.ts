@@ -96,7 +96,12 @@ test('source extracts the frontend at the resolved commit without touching the r
 
   // Changing the version empties target/ first.
   writeFileSync(join(ws, 'target', 'stray.txt'), 'x');
-  assert.equal((await cli(ws, 'source', gearRepo, 'route-a/v1.0')).code, 0);
+  assert.doesNotMatch(r.out, /ekorin install/);
+  assert.match(r.out, /5173 \(server\.port of the vite config\)/);
+  mkdirSync(join(ws, 'target', 'node_modules', 'x'), { recursive: true });
+  const again = await cli(ws, 'source', gearRepo, 'route-a/v1.0');
+  assert.equal(again.code, 0);
+  assert.match(again.out, /target\/node_modules was removed.*ekorin install/);
   assert.ok(!existsSync(join(ws, 'target', 'stray.txt')));
   assert.doesNotMatch(readFileSync(join(ws, 'target', 'src', 'api.ts'), 'utf8'), /days/);
   assert.match((await cli(ws, 'source', gearRepo, 'no-such-ref')).err, /cannot resolve/);

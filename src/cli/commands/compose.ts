@@ -4,7 +4,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { CliError, commit, findWorkspace, frontendDir, readSource, routeDir, type Io } from '../workspace.ts';
+import { CliError, commit, findWorkspace, frontendDir, git, readSource, routeDir, type Io } from '../workspace.ts';
 import { validateSteps, type Steps } from '../steps.ts';
 import { composeTimeline, productScenes, validateTimeline, type Timeline } from '../../compose/timeline.ts';
 import { shapeFile } from '../../compose/layers.ts';
@@ -14,7 +14,8 @@ import { resolve } from 'node:path';
 import { safeArea, safeBox } from '../../checks/checks.ts';
 import { SCENE_ID, TEMPLATES, sceneFile, sceneFromTemplate, validateScene, type Template } from '../../compose/scenes.ts';
 import { startCompositionServer } from '../../compose/server.ts';
-import { parseBrief } from '../../brief/brief.ts';
+import { parseBrief, reopenDecision } from '../../brief/brief.ts';
+import { FORMATS, formatProblem, reframe } from '../../compose/reframe.ts';
 import { isApproved } from '../../simulator/hash.ts';
 import { startDevServer, stopDevServer } from '../devserver.ts';
 import { ffmpegAvailable, renderComposition } from '../../render/render.ts';
@@ -88,6 +89,7 @@ export function compose(args: string[], io: Io): number {
     for (const c of r.conflicts) io.error(`- ${c.id} (${c.op})\n    now:      ${JSON.stringify(c.current)}\n    proposed: ${JSON.stringify(c.proposed)}`);
     return 3;
   }
+  if (route === 'reframe') return reframeFilm(ws, io);
   const steps = loadSteps(ws, route);
   const dir = join(ws, 'composition');
   const file = join(dir, 'timeline.json');
@@ -103,6 +105,28 @@ export function compose(args: string[], io: Io): number {
   const t = built.timeline;
   io.log(`Composed ${route}: ${t.video.width}x${t.video.height} at ${t.video.fps} fps, ${t.video.duration} s, ${t.tracks.actions.length} actions`);
   for (const w of built.warnings) io.log(`warning: ${w}`);
+  return 0;
+}
+
+const videoOf = (ws: string) => ((parseBrief(readFileSync(join(ws, 'brief.md'), 'utf8')).data as { video?: { format?: unknown; resolution?: unknown } } | null)?.video ?? {});
+
+/** ekorin compose reframe: the timeline in the brief's new format. The framing has to be decided again. */
+function reframeFilm(ws: string, io: Io): number {
+  const file = join(ws, 'composition', 'timeline.json'), briefFile = join(ws, 'brief.md');
+  if (!existsSync(file)) throw new CliError('no composition yet (run ekorin compose <route>)');
+  const timeline = readJson<Timeline>(file), { format, resolution } = videoOf(ws), { width, height } = timeline.video;
+  if (!FORMATS[format as string]) throw new CliError('video.format is not set in brief.md');
+  if (!formatProblem(timeline, format)) { io.log(`The composition is already framed for ${format}.`); return 0; }
+  if (git(ws, ['status', '--porcelain', '--', 'composition/timeline.json']).trim()) throw new CliError('composition/timeline.json has changes that are not committed: save them in Studio or commit them first');
+  const size = (resolution ?? FORMATS[format as string]) as [number, number];
+  if (formatProblem({ ...timeline, video: { ...timeline.video, width: size[0], height: size[1] } }, format)) throw new CliError(`video.resolution ${size.join('x')} does not match video.format ${format}: correct brief.md`);
+  const r = reframe(timeline, size);
+  writeFileSync(file, serialize(r.timeline));
+  writeFileSync(briefFile, reopenDecision(readFileSync(briefFile, 'utf8'), 'style.camera'));
+  commit(ws, `compose reframe ${width}x${height} -> ${size.join('x')}`);
+  io.log(`Reframed from ${width}x${height} to ${size.join('x')}. Times, texts and actions are unchanged. To frame again:`);
+  for (const l of r.review) io.log(`- ${l}`);
+  io.log('style.camera is pending in brief.md: ekorin cut waits until it is confirmed or delegated.');
   return 0;
 }
 
@@ -143,6 +167,8 @@ export function prepare(ws: string) {
   const file = join(ws, 'composition', 'timeline.json');
   if (!existsSync(file)) throw new CliError('no composition yet (run ekorin compose <route>)');
   const timeline = readJson<Timeline>(file);
+  const problem = formatProblem(timeline, videoOf(ws).format);
+  if (problem) throw new CliError(problem);
   const routes: Record<string, Steps> = {};
   for (const s of productScenes(timeline)) {
     if (routes[s.route]) continue;

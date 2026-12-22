@@ -213,6 +213,8 @@ Until the Ekorin CLI exists, the same command is `node scripts/export-example.mj
 | `weekly-schedule-react` | B | Choose subjects, "Suggest schedule", accept, student, save | `POST /api/suggestions` (422 when nothing fits) | "Avoid classes before 9:00" option |
 | `weekly-schedule-react` | C | Open saved `/schedules/s-1187`, "Edit schedule", move a group (clash), "Undo", save | `PUT /api/schedules/s-1187` on a seeded schedule | "Redo" next to "Undo" |
 
+The `v1.0` of each route has its `steps.json` next to its contract (`contracts/route-x/v1.0/`); `src/cli/example-routes.test.ts` verifies the six on the simulated API.
+
 ## 5. Resolved decisions
 
 1. Names: brands Halvar, Brightwell, Otterlens, Sable Audio, Ironpod; Valcourt Institute; student Theo Kasai.

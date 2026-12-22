@@ -1,0 +1,138 @@
+{
+  "format": "ekorin.steps/1",
+  "steps": [
+    {
+      "id": "open",
+      "do": "goto",
+      "value": "/"
+    },
+    {
+      "id": "all-items",
+      "expect": "text",
+      "target": "testid=result-count",
+      "value": "24 items"
+    },
+    {
+      "id": "search-otterlens",
+      "do": "fill",
+      "target": "testid=search",
+      "value": "otterlens"
+    },
+    {
+      "id": "three-lenses",
+      "expect": "text",
+      "target": "testid=result-count",
+      "value": "3 items"
+    },
+    {
+      "id": "mark-14mm",
+      "do": "check",
+      "target": "testid=compare-g-006"
+    },
+    {
+      "id": "mark-35mm",
+      "do": "check",
+      "target": "testid=compare-g-007"
+    },
+    {
+      "id": "mark-85mm",
+      "do": "check",
+      "target": "testid=compare-g-008"
+    },
+    {
+      "id": "three-marked",
+      "expect": "contains",
+      "target": "testid=compare-bar",
+      "value": "3 of 3 marked to compare"
+    },
+    {
+      "id": "open-compare",
+      "do": "click",
+      "target": "testid=open-compare"
+    },
+    {
+      "id": "compare-url",
+      "expect": "url",
+      "value": "/compare\\?ids=g-006,g-007,g-008$"
+    },
+    {
+      "id": "three-columns",
+      "expect": "count",
+      "target": "[data-testid^=\"compare-col-\"]",
+      "value": "3"
+    },
+    {
+      "id": "price-shown",
+      "expect": "contains",
+      "target": "testid=compare-table",
+      "value": "45 / day"
+    },
+    {
+      "id": "weight-shown",
+      "expect": "contains",
+      "target": "testid=compare-table",
+      "value": "620 g"
+    },
+    {
+      "id": "choose-35mm",
+      "do": "click",
+      "target": "testid=choose-g-007"
+    },
+    {
+      "id": "added-toast",
+      "expect": "text",
+      "target": "testid=toast",
+      "value": "Otterlens 35mm f/1.4 added to selection"
+    },
+    {
+      "id": "one-line",
+      "expect": "contains",
+      "target": "testid=line-g-007",
+      "value": "× 1"
+    },
+    {
+      "id": "total-45",
+      "expect": "text",
+      "target": "testid=total",
+      "value": "45 / day"
+    },
+    {
+      "id": "name-selection",
+      "do": "fill",
+      "target": "testid=selection-name",
+      "value": "Lens pick"
+    },
+    {
+      "id": "save-selection",
+      "do": "click",
+      "target": "testid=save-selection"
+    },
+    {
+      "id": "saved-toast",
+      "expect": "text",
+      "target": "testid=toast",
+      "value": "Selection saved"
+    },
+    {
+      "id": "saved-url",
+      "expect": "url",
+      "value": "/selections/sel-101$"
+    },
+    {
+      "id": "reload",
+      "do": "reload"
+    },
+    {
+      "id": "saved-name",
+      "expect": "text",
+      "target": "testid=saved-name",
+      "value": "Lens pick"
+    },
+    {
+      "id": "still-35mm",
+      "expect": "contains",
+      "target": "testid=saved-line-g-007",
+      "value": "× 1"
+    }
+  ]
+}

@@ -1,0 +1,109 @@
+{
+  "format": "ekorin.steps/1",
+  "steps": [
+    {
+      "id": "open",
+      "do": "goto",
+      "value": "/"
+    },
+    {
+      "id": "all-items",
+      "expect": "text",
+      "target": "testid=result-count",
+      "value": "24 items"
+    },
+    {
+      "id": "open-kits",
+      "do": "click",
+      "target": "testid=nav-kits"
+    },
+    {
+      "id": "kits-url",
+      "expect": "url",
+      "value": "/kits$"
+    },
+    {
+      "id": "interview-kit",
+      "expect": "contains",
+      "target": "testid=kit-kit-interview",
+      "value": "5 items · 248 / day"
+    },
+    {
+      "id": "use-interview",
+      "do": "click",
+      "target": "testid=use-kit-interview"
+    },
+    {
+      "id": "five-lines",
+      "expect": "count",
+      "target": "[data-testid^=\"kit-line-\"]",
+      "value": "5"
+    },
+    {
+      "id": "one-day",
+      "expect": "text",
+      "target": "testid=kit-total",
+      "value": "248"
+    },
+    {
+      "id": "two-days",
+      "do": "click",
+      "target": "testid=days-plus"
+    },
+    {
+      "id": "three-days",
+      "do": "click",
+      "target": "testid=days-plus"
+    },
+    {
+      "id": "days-shown",
+      "expect": "text",
+      "target": "testid=days",
+      "value": "3"
+    },
+    {
+      "id": "total-744",
+      "expect": "text",
+      "target": "testid=kit-total",
+      "value": "744"
+    },
+    {
+      "id": "name-kit",
+      "do": "fill",
+      "target": "testid=kit-name",
+      "value": "Interview · Monday"
+    },
+    {
+      "id": "save-kit",
+      "do": "click",
+      "target": "testid=save-kit"
+    },
+    {
+      "id": "saved-toast",
+      "expect": "text",
+      "target": "testid=toast",
+      "value": "Kit saved"
+    },
+    {
+      "id": "saved-url",
+      "expect": "url",
+      "value": "/selections/sel-101$"
+    },
+    {
+      "id": "reload",
+      "do": "reload"
+    },
+    {
+      "id": "saved-name",
+      "expect": "text",
+      "target": "testid=saved-name",
+      "value": "Interview · Monday"
+    },
+    {
+      "id": "still-744",
+      "expect": "text",
+      "target": "testid=saved-total-days",
+      "value": "744"
+    }
+  ]
+}

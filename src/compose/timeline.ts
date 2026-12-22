@@ -4,6 +4,7 @@
 import type { Step, Steps } from '../cli/steps.ts';
 import type { AudioClip } from '../render/audio.ts';
 import { validateLayers, type Layer } from './layers.ts';
+import { FORMATS, projectionOf } from './reframe.ts';
 import { EASES } from './runtime/motion.js';
 
 /** Behind the pieces of a stage scene. The light's x and y (0-1) are its center; size (its radius) is a share of the long side. */
@@ -47,7 +48,6 @@ export interface Timeline {
 }
 
 const SCHEMA = 'ekorin.timeline/1';
-const FORMATS: Record<string, [number, number]> = { '9:16': [1080, 1920], '16:9': [1920, 1080], '1:1': [1080, 1080], '4:5': [1080, 1350] };
 const FPS = [24, 25, 30, 50, 60];
 const FIRST_ACTION = 1.5, GAP = 1.5, LEAD = 0.6, TAIL = 2;
 const CLICKS = new Set(['click', 'fill', 'check', 'select']);
@@ -91,7 +91,7 @@ export function composeTimeline(route: string, steps: Steps, brief: BriefLike) {
   const timeline: Timeline = {
     schema: SCHEMA,
     video: { width: res[0], height: res[1], fps, duration },
-    projection: { viewport: [Math.round(res[0] / 2), Math.round(res[1] / 2)], scale: 2 },
+    projection: projectionOf(res),
     scenes: [{ id: 'sc-01', kind: 'product', start: 0, end: duration, route, fromStep: list[1].id }],
     tracks: {
       camera: [{ id: 'cam-01', t: 0, x: 0.5, y: 0.5, zoom: 1, ease: 'linear' }],

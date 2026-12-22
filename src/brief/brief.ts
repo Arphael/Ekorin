@@ -123,12 +123,19 @@ export function validateBrief(brief: Brief, ctx: BriefContext): BriefResult {
   return { errors, warnings, pending };
 }
 
-/** handoff §8.4: keep the requested ref and resolved commit in the brief. Comments and body survive. */
-export function setSourceInBrief(text: string, source: { repo: string; ref: string; commit: string }): string {
+/** Fields of the front matter set to new values. Comments and body survive. */
+function setInBrief(text: string, values: [string[], string][]): string {
   const m = text.match(FRONT);
   if (!m) return text;
   const doc = parseDocument(m[1]);
   if (doc.errors.length) return text;
-  for (const [k, v] of Object.entries(source)) doc.setIn(['source', k], v);
+  for (const [path, v] of values) doc.setIn(path, v);
   return `---\n${doc.toString().trimEnd()}\n---\n${text.slice(m[0].length)}`;
 }
+
+/** handoff §8.4: keep the requested ref and resolved commit in the brief. */
+export const setSourceInBrief = (text: string, source: { repo: string; ref: string; commit: string }) =>
+  setInBrief(text, Object.entries(source).map(([k, v]) => [['source', k], v]));
+
+/** A decision to take again, for example after the format changed. */
+export const reopenDecision = (text: string, field: string) => setInBrief(text, [[['decisions', field], 'pending']]);

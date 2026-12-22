@@ -23,6 +23,7 @@ const USAGE = `Usage: ekorin <command>
   verify <route>                             run routes/<route>/steps.json against the simulated API
   compose <route> [--force]                  initial composition/timeline.json from the route's steps
   compose diff --since-agent [--json]        what changed (by id) since the agent's last commit
+  compose reframe                            the composition in the brief's new format, to be framed again
   compose apply <ops.json>                   the agent's edits as operations; exit 3 on conflict
   scene new <intro|text|outro> <id>          free scene composition/scenes/<id>.html from a template
   layer convert <id>                         a live layer to editable shapes (fidelity guard SSIM >= 0.99)

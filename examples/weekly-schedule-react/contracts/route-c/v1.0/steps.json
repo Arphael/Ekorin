@@ -1,0 +1,127 @@
+{
+  "format": "ekorin.steps/1",
+  "steps": [
+    {
+      "id": "open",
+      "do": "goto",
+      "value": "/schedules/s-1187"
+    },
+    {
+      "id": "saved-student",
+      "expect": "contains",
+      "target": "testid=summary-student",
+      "value": "Mara Velde"
+    },
+    {
+      "id": "edit",
+      "do": "click",
+      "target": "testid=edit-schedule"
+    },
+    {
+      "id": "build-url",
+      "expect": "url",
+      "value": "/build$"
+    },
+    {
+      "id": "editing",
+      "expect": "contains",
+      "target": "testid=editing",
+      "value": "Editing schedule s-1187"
+    },
+    {
+      "id": "eighteen",
+      "expect": "text",
+      "target": "testid=credit-counter",
+      "value": "3 subjects · 18 credits"
+    },
+    {
+      "id": "phy-b",
+      "do": "check",
+      "target": "testid=group-PHY-110-B"
+    },
+    {
+      "id": "clash",
+      "expect": "contains",
+      "target": "testid=conflict-banner",
+      "value": "PHY-110-B overlaps SUS-230-A on Fri 12:00-13:30"
+    },
+    {
+      "id": "blocked",
+      "expect": "text",
+      "target": "testid=next-reason",
+      "value": "Resolve the clash to continue."
+    },
+    {
+      "id": "undo",
+      "do": "click",
+      "target": "testid=undo"
+    },
+    {
+      "id": "phy-a-back",
+      "expect": "count",
+      "target": "[data-testid=\"group-PHY-110-A\"]:checked",
+      "value": "1"
+    },
+    {
+      "id": "no-clash",
+      "expect": "count",
+      "target": "[data-testid=\"conflict-banner\"]",
+      "value": "0"
+    },
+    {
+      "id": "des-b",
+      "do": "check",
+      "target": "testid=group-DES-120-B"
+    },
+    {
+      "id": "to-student",
+      "do": "click",
+      "target": "testid=next"
+    },
+    {
+      "id": "student-url",
+      "expect": "url",
+      "value": "/student$"
+    },
+    {
+      "id": "to-review",
+      "do": "click",
+      "target": "testid=next"
+    },
+    {
+      "id": "review-url",
+      "expect": "url",
+      "value": "/review$"
+    },
+    {
+      "id": "sum-des",
+      "expect": "visible",
+      "target": "testid=summary-DES-120-B"
+    },
+    {
+      "id": "save",
+      "do": "click",
+      "target": "testid=save-schedule"
+    },
+    {
+      "id": "saved-toast",
+      "expect": "text",
+      "target": "testid=toast",
+      "value": "Schedule saved"
+    },
+    {
+      "id": "saved-url",
+      "expect": "url",
+      "value": "/schedules/s-1187$"
+    },
+    {
+      "id": "reload",
+      "do": "reload"
+    },
+    {
+      "id": "still-des",
+      "expect": "visible",
+      "target": "testid=summary-DES-120-B"
+    }
+  ]
+}
