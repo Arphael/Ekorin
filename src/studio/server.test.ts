@@ -33,6 +33,8 @@ test('studio API: session token, writes guarded, save merges by id, conflicts wr
   try {
     assert.equal((await fetch(`${base}/studio/`)).status, 403);
     assert.equal((await fetch(`${base}/studio/?t=nope`, { redirect: 'manual' })).status, 403);
+    // As many characters as the token, but more bytes.
+    assert.equal((await fetch(`${base}/studio/?t=${'%C3%A9'.repeat(studio.token.length)}`, { redirect: 'manual', signal: AbortSignal.timeout(2000) })).status, 403);
     const login = await fetch(`${base}/studio/?t=${studio.token}`, { redirect: 'manual' });
     assert.equal(login.status, 302);
     assert.equal(login.headers.get('location'), '/studio/');

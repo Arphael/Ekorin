@@ -49,7 +49,10 @@ export interface StudioTools {
 
 export interface StudioRoutes { token: string; routes: ExtraRoutes; close(): void }
 
-const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+const same = (a: string, b: string) => {
+  const x = Buffer.from(a), y = Buffer.from(b); // compared as bytes: timingSafeEqual throws when their lengths differ
+  return x.length === y.length && timingSafeEqual(x, y);
+};
 const cookieOf = (req: IncomingMessage) => (req.headers.cookie ?? '').split(/;\s*/).find((c) => c.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1) ?? '';
 const json = (res: ServerResponse, status: number, body: unknown) => {
   res.writeHead(status, { 'content-type': MIME['.json'], 'cache-control': 'no-store' }).end(JSON.stringify(body));

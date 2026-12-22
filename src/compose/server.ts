@@ -7,7 +7,7 @@
 //   /__ekorin/safe-area.json the safe area the checks use (brief.md + timeline video), for the preview overlay
 //   anything else            proxied to the app's dev server (same origin as the composition); HTML
 //                            responses get clock.js and shim.js before any of the app's scripts.
-import { createServer, request, type IncomingMessage, type Server } from 'node:http';
+import { createServer, request, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { connect } from 'node:net';
 import { readFile } from 'node:fs/promises';
 import { stripTypeScriptTypes } from 'node:module';
@@ -63,7 +63,7 @@ export async function startCompositionServer(opts: { workspace: string; devUrl: 
   let localHosts = new Set<string>();
   const local = (req: IncomingMessage) => localHosts.has((req.headers.host ?? '').toLowerCase());
 
-  const server: Server = createServer(async (req, res) => {
+  const handle = async (req: IncomingMessage, res: ServerResponse) => {
     if (!local(req)) { res.writeHead(403).end(); return; }
     const url = new URL(req.url ?? '/', 'http://x');
     const path = decodeURIComponent(url.pathname);
@@ -108,6 +108,10 @@ export async function startCompositionServer(opts: { workspace: string; devUrl: 
     });
     upstream.on('error', () => { if (!res.headersSent) res.writeHead(502).end('dev server unreachable'); });
     req.pipe(upstream);
+  };
+  // Any page open in the browser can send a request here: one that fails must not end the process.
+  const server: Server = createServer((req, res) => {
+    handle(req, res).catch(() => { if (!res.headersSent) res.writeHead(400); res.end(); });
   });
 
   // WebSocket upgrades (the dev server's HMR client) are piped untouched.

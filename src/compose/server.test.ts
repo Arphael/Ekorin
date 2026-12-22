@@ -95,3 +95,18 @@ test('DNS rebinding: requests for another Host are refused, local names are serv
   assert.equal(await status(`127.0.0.1:${port}`), 200);
   assert.equal(await status(`localhost:${port}`), 200);
 });
+
+test('a request that cannot be read answers 400 and the server goes on', async () => {
+  const { port } = new URL(server.url);
+  // By socket: fetch would normalize these paths.
+  const status = (path: string) => new Promise<string>((resolve) => {
+    const s = connect(Number(port), '127.0.0.1', () => s.write(`GET ${path} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nConnection: close\r\n\r\n`));
+    let buf = '';
+    s.setTimeout(2000, () => s.destroy());
+    s.on('data', (d) => { buf += d; });
+    s.on('close', () => resolve(buf.split('\r\n')[0]));
+  });
+  assert.equal(await status('/%zz'), 'HTTP/1.1 400 Bad Request');
+  assert.equal(await status('//'), 'HTTP/1.1 400 Bad Request');
+  assert.equal((await fetch(`${server.url}/data.json`)).status, 200);
+});
