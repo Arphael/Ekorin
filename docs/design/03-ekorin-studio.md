@@ -104,9 +104,23 @@ Goal: Studio should feel like a professional editor, not a form. The composition
 
 - **Scenes (phase C, `src/studio/edit.ts`):** a scene owns a block of film time, from its start to the next scene's start, and the camera keys, cursor points, actions, captions and layers that start in it. Moving a scene up or down lays the blocks back to back; duplicating a product scene inserts a copy with new ids right after it; "Scene after current" inserts the initial composition of another route (only if its evidence is current, the cut's own rule) or a free scene from a template (`intro`, `text`, `outro`; its file is written at once and committed with the next save). Inserting makes the film longer; audio keeps its film time. Each of these is one undo step.
 - **Audio (phase C):** "+ Audio" adds a file of `audio/` at the playhead (files without a row in `audio/LICENSES.md` are marked and block saving, as in the CLI). Clips show their waveform; dragging an edge trims the source (`in`/`out`); gain and fades are in the inspector. Playback mixes the clips with Web Audio using the render's parameters (`mixFilter`).
-- **Layers (phase C):** "Lift layer", then a click on the preview, adds a live layer of the product scene at the playhead (at rest, then rising). The inspector edits its keyframes. "Convert to shape" runs `ekorin layer convert` on the saved timeline, so it is disabled while there are unsaved changes. A shape layer's texts and fills are edited in place and saved as a `studio` commit. A content change shows the blocker that `ekorin cut` would show; the layer's `confirmed` note or its evidence clears it.
+- **Layers (phase C):** "Lift layer", then a click on the preview, adds a live layer of the product scene at the playhead (slow since §5d). The inspector edits its keyframes. "Convert to shape" runs `ekorin layer convert` on the saved timeline, so it is disabled while there are unsaved changes. A shape layer's texts and fills are edited in place and saved as a `studio` commit. A content change shows the blocker that `ekorin cut` would show; the layer's `confirmed` note or its evidence clears it.
 - **Checks (phase C):** "Check" runs the doc 02 §7 checks on the editor's timeline, saved or not, and puts a mark on the ruler at each keyframe: green passes, amber warns, red fails. Hovering a mark lists what failed, and clicking it seeks there. Marks hide as soon as the timeline changes.
 - **Confirmations** use Studio's own dialog (the evidence lock on captions).
+
+## 5d. As built: premium tools (2026-12-22)
+
+The fields are those of doc 02 §17. The operations are pure functions in `src/studio/edit.ts`; each edit is one undo step.
+
+- **Move and scale:** select a layer or a title, drag it in the preview to move it and drag its corner to scale it. It sticks to the center of the frame and to the edges of the safe area, with guides; Alt turns that off. With the playhead on a keyframe only that keyframe changes; between keyframes, the whole piece moves and keeps its motion. No keyframe is created by dragging.
+- **Titles:** "+ Title" adds one at the playhead, inside the safe area and in a color that suits its scene. The "Title" box of a caption turns it into a title and back. The inspector edits position, size, alignment, color, entrance, exit and motion.
+- **Scenes:** the inspector edits the length, "Transition in", and for product scenes the background (`none`, `dark`, `light`, or its own CSS), the grain and the color of the light. Dragging the end of a scene on the timeline also changes its length. What follows shifts and the light stretches; a scene cannot get shorter than its content. A dissolve is drawn as a wedge at the start of its scene.
+- **Background on and off:** pieces keep their positions, converted between offsets and places in the frame. Removing it is refused while a layer uses `hold`, `morph`, `width` or `fade`.
+- **Lift layer** is slow by default: a 2.4 s rise over the app. In a stage scene the preview shows the app until an element is chosen, and the piece comes into focus at the center in 1.6 s.
+- **Keyframes:** every curve, `blur`, and "Key n" to move the playhead there. Layers also have shadow and order.
+- **Moving, duplicating or inserting scenes** also shifts `hold`, `morph` and the light, and removes a transition that is no longer valid.
+- **Checks:** the new warnings appear on the ruler like the others.
+- **Only in `timeline.json`:** `hold`, `morph`, `width`, `fade`, `crop`, `radius`, `background`, `delay`, `reveal` and `revealFrom` of layers; `weight` and `proof` of captions; the light's keyframes and size; `type` of actions; `video.fonts`. Studio keeps them.
 
 ## 6. Tests
 
@@ -115,6 +129,7 @@ Goal: Studio should feel like a professional editor, not a form. The composition
 - **UI (`src/studio/ui.test.ts`):** Chromium on gear route A, in two parts.
   - Phase B: edit a caption in the inspector and see it in the preview; Ctrl+S gives a `studio` commit with the described message; a camera key panned by dragging and undone; an agent change arriving with a notice.
   - Phase C: audio added with its waveform; a scene duplicated, an intro inserted from its template and moved first, then saved; checks marked on the ruler; a layer lifted from the preview, converted and its text edited, showing the content warning.
+  - Premium tools: a piece dragged and scaled, a title moved, scene length, transition and background, and lifting from a stage scene.
 - **E2E 12.4 (`src/cli/cut.test.ts`):** as described above, through Studio's own save endpoint. It includes the conflict case and cut `v002`.
 - **Conflict case:** the agent tries to change `cap-1` → the CLI returns a conflict exit code and writes nothing.
 - **Manual checklist before each release:** open real Studio, edit a caption, a camera keyframe, a cursor point and the music trim; save; confirm the `studio` commit and that the render reflects all four changes.

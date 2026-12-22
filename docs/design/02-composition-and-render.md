@@ -246,7 +246,7 @@ Determinism found while building it (`src/compose/compose.test.ts` renders twice
 
 Commands: `ekorin compose <route>` (initial timeline: one product scene, static camera, cursor on each action target, no captions), `ekorin preview` (composition in the browser with play and scrub controls) and `ekorin render --preview` (MP4 and `frames.sha256` in `film/previews/`). Versioned cuts: see §13.
 
-Pending: typing animation for `fill`. Audio: see §14. Free scenes: see §15. Layers and shapes: see §16.
+Audio: see §14. Free scenes: see §15. Layers and shapes: see §16. Stage scenes, transitions, titles, typing and new curves: see §17.
 
 
 ## 13. As built: checks and cuts (2026-12-17)
@@ -288,7 +288,7 @@ Pending: typing animation for `fill`. Audio: see §14. Free scenes: see §15. La
 
 ## 16. As built: layers and shapes (2026-12-17)
 
-- `tracks.layers`: `{ "id", "scene", "source", "mode": "live" | "shape", "keyframes": [{ "t", "x", "y", "scale", "opacity", "ease" }] }`. The scene must be a product scene; keyframes in time order inside it; `x`/`y` in stage pixels, `scale` about the center, `opacity` 0..1, `ease` of the arriving keyframe; held before the first and after the last.
+- `tracks.layers`: `{ "id", "scene", "source", "mode": "live" | "shape", "keyframes": [{ "t", "x", "y", "scale", "opacity", "ease" }] }`. The scene must be a product scene; keyframes in time order inside it; `x`/`y` in stage pixels (offsets from the element; places in the frame in a stage scene, §17, which also lists the later fields), `scale` about the center, `opacity` 0..1, `ease` of the arriving keyframe; held before the first and after the last.
 - The runtime draws layers in an overlay at the end of the projection document's body (the app's fonts and images apply and the camera moves it), at the source element's box, and hides the source. `live` is a deep clone with every computed style inlined (no transitions or animations, no ids or `data-testid`, so the app's selectors still find only the real element); `shape` is the SVG of `composition/shapes/<id>.json` (vectorizer ported from the prototype: `src/compose/runtime/vectorize.js`).
 - `ekorin layer convert <id>` vectorizes the source at the layer's last keyframe and captures the element as the app draws it and as shapes in place, both at the neutral pose. Only with SSIM >= 0.99 (FFmpeg) does it write the shape file and switch the layer to `shape`; it also reports the live clone's SSIM. The file keeps `origin` (scene, selector, t, source commit, SHA-256 of the original shapes), `ssim`, `shapes` (editable) and `original`.
 - Fidelity guard: texts, images and icons that differ from `original` are `content-changed` and block `cut` unless the layer has `evidence` (a workspace file that exists) or `confirmed` (the user's note that the change makes no new claim). Other edits count as presentation changes. `report.json` lists every layer with its origin, SSIM, content changes, number of presentation changes, evidence and confirmation.
@@ -300,3 +300,86 @@ Pending: typing animation for `fill`. Audio: see §14. Free scenes: see §15. La
   - A layer is checked only **at rest**: never while it moves between two keyframes that differ, so elements crossing others in a transition are never flagged. Keyframes added per layer: each pose where it comes to rest and the middle of its scene; every other keyframe (scene, action, caption) also checks the layers at rest in its scene.
   - Each text of a layer (live clone, or `<text>`/`foreignObject` of a shape) gets the product checks: present, overflow (HTML only), clipping, safe zone, min-size (with the pose's scale and the camera's zoom), contrast (with the layer's opacity, background sampled with the text hidden). Results are named `layer <id> "<text>"`. Captions stay above layers, so a caption over a layer's text fails its contrast.
   - Occlusion, a warning that never blocks a cut: a layer at rest covering more than 5 % of a checked product element, of an action's target in the frame before the action, or of a text of a layer painted before it. What the layer stands for (its source, inside it or around it) is excluded. A layer with `"overlap": "<why>"` covers on purpose: the result is `intended` with the note, no warning. `ekorin check` lists warnings and intended occlusions under each keyframe.
+
+## 17. As built: premium films (2026-12-22)
+
+Everything here is optional: a timeline without these fields renders as before. `schema` stays `ekorin.timeline/1`.
+
+### Stage scenes
+
+A product scene with `stage` runs the app hidden and shows only its layers, over the film's own background. The projection (`viewport` x `scale`) must be able to cover the frame.
+
+```json
+{ "id": "sc-02", "kind": "product", "start": 6, "end": 16, "route": "a", "fromStep": "search",
+  "transition": { "type": "dissolve", "duration": 0.8 },
+  "stage": { "background": "linear-gradient(#1b1d22, #0e0f12)", "grain": 0.03,
+    "light": { "color": "rgba(92,128,255,.32)", "size": 0.36,
+      "keyframes": [{ "t": 6, "x": 0.35, "y": 0.55 }, { "t": 16, "x": 0.6, "y": 0.45, "ease": "smooth" }] } } }
+```
+
+| Field | Meaning |
+| --- | --- |
+| `stage.background` | CSS color or gradient; no `url()` |
+| `stage.grain` | 0-1, opacity of a fixed noise that keeps slow gradients from banding |
+| `stage.light` | One soft light: `color`; `size`, its radius as a share of the frame's long side (0.01-2); `keyframes` with `x`, `y` (0-1, its center, 0.5 by default), `opacity` and `ease`, inside the scene |
+| `transition` | On any scene but the first: `dissolve` from the previous one during the first `duration` seconds of this one. The previous scene must end where this one starts, and its last frame stays still. Not between two free scenes; two product scenes both need a `stage` |
+
+In a stage scene a layer's `x`, `y` are the place of its center in the frame, in stage pixels (the center of the frame by default); elsewhere they stay offsets from the element. The camera still applies, without the safe-area margin of §5, and the cursor is not drawn.
+
+### Layers
+
+| Field | Meaning |
+| --- | --- |
+| keyframe `blur` | Stage pixels |
+| keyframe `reveal` | 0 (hidden) to 1 (whole), uncovered from `revealFrom`: `left` (default), `right`, `top`, `bottom` |
+| `order` | Back to front; 0 by default, ties follow the list |
+| `delay` | Seconds added to every keyframe, to bring in a group one after another |
+| `shadow` | `soft` (light backgrounds) or `studio` (dark ones) |
+| `background` | CSS color or gradient behind a piece that has none |
+| `radius` | Corners in app pixels; the element's own by default |
+| `crop` | `top`, `right`, `bottom`, `left`: app pixels cut from each side; below 0 adds room |
+| `hold` (stage only) | Film second whose state the piece keeps, even if the app moves on |
+| `morph` (stage only) | `{ from, start, end, ease?, swap? }`: this layer comes out of layer `from` of its scene, which is not drawn after `start`. `ease` is `cinematic` by default and cannot be `smooth`. `swap`: the old content leaves before the new one comes in, for pieces with different texts |
+| `width` (stage only) | App pixels: lays the element out at this width, for the piece only |
+| `fade` (stage only) | Share of its height (0-1) that fades out at the bottom |
+
+`hold` is taken from the running app at that second, after any action at the same time, so a piece never shows a state the app did not produce. A source missing at its `hold` or during its `morph` is an error.
+
+### Motion and typing
+
+- `ease` accepts two more values everywhere it exists: `cinematic` (gathers speed quickly, settles slowly) and `smooth` (keeps the speed across consecutive `smooth` keyframes, without overshooting). The curves are in `src/compose/runtime/motion.js`.
+- An action's `type` is the seconds a `fill` step takes, letter by letter. It must end before the next action and the end of the scene.
+
+### Titles and fonts
+
+A caption with `style: "title"` has no box and is placed by the timeline:
+
+| Field | Meaning |
+| --- | --- |
+| `x`, `y` | 0-1 of the frame: its top and, by `align`, its left edge (default), center or right edge. Required |
+| `size` | Font size as a share of the frame's short side. Required |
+| `align`, `weight`, `color` | `left`, `center` or `right`; 600 by default; a CSS color |
+| `enter`, `exit` | Seconds coming in and leaving, inside `start`-`end` |
+| `motion` | `rise` (default), `fade` or `blur` |
+
+`proof`, on any caption, names the action that proves what it says (see `claim` below).
+
+`video.fonts` lists the film's fonts: `{ family, src, weight?, license }`, where `src` is a `.woff2` file inside the workspace's `assets/` and `license` is required. Titles use the first one. A cut copies `assets/` into `source/` when the film has fonts.
+
+### Checks
+
+| Check | Result | When |
+| --- | --- | --- |
+| `title-overlap` | fail | Text crosses other text with no box in between |
+| `title-overlap` | warn | A caption covers more than 5 % of a piece or of checked content; `intended` if the layer has `overlap` |
+| `pace` | warn | The camera or a layer moves faster than 1 long side of the frame per second, or its scale changes by more than x7.4 per second. During a morph only the path is measured |
+| `reading` | warn | Less time than 0.6 s plus the larger of 0.3 s per word and 1 s per 17 characters. Half of `enter` and `exit` counts as readable |
+| `claim` | warn | A caption with `proof` appears before that action ends |
+
+- A title is checked when it settles, at its middle and before it leaves, against every piece in sight, moving or not.
+- In a stage scene the app's own elements are not checked, only its pieces and captions.
+- Contrast is measured without the layers above the text. Text hidden by at least 95 % gets no contrast check.
+
+### Scene templates
+
+`ekorin scene new` takes the padding of the template from the safe area of the brief's platforms: the largest box clear of cut-outs and centered in the frame. Without a timeline there is no frame size yet, so it keeps the old side padding of 10 %.
