@@ -52,8 +52,14 @@ export async function runChecks(o: {
         writeFileSync(join(o.imagesDir, result.image), await page.screenshot());
       }
       const items = await page.evaluate((q) => (window as unknown as { __ekc: Ekc }).__ekc.inspect(q), { selectors: kf.targets, captions: kf.captions, layers: kf.layers ?? [] });
-      for (const item of items) result.checks.push(...evaluateItem(item, { area, width, height, background: await background(page, item) }));
-      result.checks.push(...occlusions(await layerBoxes(page, kf.layers ?? [], kf.targets), items));
+      const covered = occlusions(await layerBoxes(page, kf.layers ?? [], kf.targets), items);
+      // A product item under a layer gets the occlusion warning; its contrast would be read on the layer.
+      const hidden = new Set(covered.map((c) => c.measured.slice('covers '.length)));
+      for (const item of items) {
+        const checks = evaluateItem(item, { area, width, height, background: await background(page, item) });
+        result.checks.push(...(item.kind === 'projection' && hidden.has(item.label ?? item.id) ? checks.filter((c) => c.check !== 'contrast') : checks));
+      }
+      result.checks.push(...covered);
       if (errors.length) result.checks.push({ check: 'page-error', target: 'composition', measured: errors.splice(0).join('; '), threshold: 'none', result: 'fail' });
       keyframes.push(result);
     }
@@ -76,7 +82,8 @@ export async function runChecks(o: {
 
   async function background(page: import('playwright').Page, item: Measured): Promise<Rgb[]> {
     if (!item.exists || !item.rect) return [];
-    const r = item.rect;
+    const [it, ir, ib, il] = item.inset ?? [0, 0, 0, 0];
+    const r = { x: item.rect.x + il, y: item.rect.y + it, w: item.rect.w - il - ir, h: item.rect.h - it - ib };
     const x = Math.max(0, Math.floor(r.x)), y = Math.max(0, Math.floor(r.y));
     const w = Math.min(width, Math.ceil(r.x + r.w)) - x, h = Math.min(height, Math.ceil(r.y + r.h)) - y;
     if (w <= 0 || h <= 0) return [];

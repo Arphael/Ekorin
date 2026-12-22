@@ -39,9 +39,11 @@ export function applyAgentOps(ws: string, ops: Op[], validate: (tl: Timeline) =>
   const base = agentBase(ws).timeline;
   const changed = base ? changedIds(base, current) : new Set<string>();
   const conflicts: AgentConflict[] = [];
+  const removed = new Set<string>(); // an add may reuse an id the same batch removed first (a replacement)
   for (const op of ops) {
     const id = op.op === 'add' ? op.element.id : op.id;
-    if (op.op === 'add' ? !!locate(current, id) || changed.has(id) : changed.has(id))
+    if (op.op === 'remove') removed.add(id);
+    if (op.op === 'add' ? (!!locate(current, id) && !removed.has(id)) || changed.has(id) : changed.has(id))
       conflicts.push({ id, op: op.op, current: locate(current, id)?.element ?? (id.startsWith('@') ? (current as unknown as Record<string, unknown>)[id.slice(1)] : 'removed'),
         proposed: op.op === 'remove' ? 'removed' : op.op === 'add' ? op.element : op });
   }

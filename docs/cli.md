@@ -38,6 +38,6 @@ Status: development. Run from a clone with `npm install` then `npm link` (puts `
 }
 ```
 
-- `do`: `goto` (value: path), `reload`, `click`, `fill`, `check`, `select`.
+- `do`: `goto` (value: path), `reload`, `click`, `fill`, `check`, `select`, `scroll` (brings the target into view and changes nothing: in the film, its own keyframe and camera move).
 - `expect`: `text` (exact, trimmed), `contains`, `visible`, `count`, `url` (regular expression). Expectations retry for up to 5 s.
 - `target`: `testid=<data-testid>` or a CSS selector. The first failing step stops the run; the rest are marked `skipped`.

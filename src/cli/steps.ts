@@ -2,14 +2,14 @@
 // target: "testid=<id>" (data-testid) or a CSS selector. Expectations poll until they hold or time out.
 export interface Step {
   id: string;
-  do?: 'goto' | 'click' | 'fill' | 'check' | 'select' | 'reload';
+  do?: 'goto' | 'click' | 'fill' | 'check' | 'select' | 'reload' | 'scroll';
   expect?: 'text' | 'contains' | 'visible' | 'count' | 'url';
   target?: string;
   value?: string;
 }
 export interface Steps { format: string; steps: Step[] }
 
-const ACTIONS = new Set(['goto', 'click', 'fill', 'check', 'select', 'reload']);
+const ACTIONS = new Set(['goto', 'click', 'fill', 'check', 'select', 'reload', 'scroll']);
 const EXPECTS = new Set(['text', 'contains', 'visible', 'count', 'url']);
 const NO_TARGET = new Set(['goto', 'reload', 'url']);
 const NEEDS_VALUE = new Set(['goto', 'fill', 'select', 'text', 'contains', 'count', 'url']);
@@ -33,7 +33,7 @@ export function validateSteps(s: Steps): string[] {
 // Structural types: only what the runner uses from Playwright's Page and Locator.
 interface LocatorLike {
   click(o?: object): Promise<void>; fill(v: string): Promise<void>; check(): Promise<void>;
-  selectOption(v: string): Promise<unknown>; innerText(o?: object): Promise<string>;
+  selectOption(v: string): Promise<unknown>; innerText(o?: object): Promise<string>; scrollIntoViewIfNeeded(): Promise<void>;
   isVisible(): Promise<boolean>; count(): Promise<number>; first(): LocatorLike;
 }
 export interface PageLike {
@@ -65,6 +65,8 @@ export async function runStep(page: PageLike, step: Step, baseUrl: string): Prom
     case 'fill': await loc!.first().fill(v); return;
     case 'check': await loc!.first().check(); return;
     case 'select': await loc!.first().selectOption(v); return;
+    // Brings a part of the page into view without changing it: in the film, a beat for the camera.
+    case 'scroll': await loc!.first().scrollIntoViewIfNeeded(); return;
   }
   switch (step.expect) {
     case 'text': return poll(async () => { const t = (await loc!.first().innerText({ timeout: 500 })).trim(); return [t === v, `expected text "${v}", saw "${t}"`]; });

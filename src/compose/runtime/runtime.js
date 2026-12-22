@@ -17,6 +17,10 @@ const tl = await getJson('/__ekorin/composition/timeline.json');
 const { width: W, height: H } = tl.video;
 const [PW, PH] = tl.projection.viewport;
 const BASE = tl.projection.scale;
+// The camera may pan past the page's edge by up to the safe margin on that side (the stage shows there),
+// so what an app pins to its edges can still be framed inside the safe area. No safe area: no margin.
+const SAFE = await fetch('/__ekorin/safe-area.json').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+const MARGIN = SAFE ? { l: SAFE.left, t: SAFE.top, r: W - SAFE.right, b: H - SAFE.bottom } : { l: 0, t: 0, r: 0, b: 0 };
 
 const routes = {};
 async function loadRoutes() {
@@ -51,6 +55,32 @@ const captionsEl = document.getElementById('captions');
 stage.style.width = `${W}px`;
 stage.style.height = `${H}px`;
 stage.style.setProperty('--stage-short', `${Math.min(W, H)}px`);
+captionBands();
+
+// Where captions go (doc 02 §7): inside the safe area, clear of its cut-outs. Near the bottom (or the top,
+// for style "top"), a wide cut-out (a title bar) moves the band past it; a narrow one (an action column)
+// narrows it on that side. Without a safe area the band keeps the default margins of stage.css.
+function captionBands() {
+  if (!SAFE || (!SAFE.left && !SAFE.top && SAFE.right >= W && SAFE.bottom >= H && !SAFE.exclude?.length)) return;
+  const gap = Math.min(W, H) * 0.02, reach = H * 0.2;
+  const band = (atBottom) => {
+    let l = SAFE.left, r = SAFE.right, edge = atBottom ? SAFE.bottom : SAFE.top;
+    for (let changed = true; changed;) {
+      changed = false;
+      for (const c of SAFE.exclude ?? []) {
+        const near = atBottom ? c.y0 < edge && c.y1 > edge - reach : c.y1 > edge && c.y0 < edge + reach;
+        if (!near || c.x1 <= l || c.x0 >= r) continue;
+        if (c.x1 - c.x0 < W * 0.35) { if ((c.x0 + c.x1) / 2 < W / 2) l = c.x1; else r = c.x0; }
+        else edge = atBottom ? c.y0 : c.y1;
+        changed = true;
+      }
+    }
+    return { l: l + gap, r: W - r + gap, edge: atBottom ? H - edge + gap : edge + gap };
+  };
+  const b = band(true), t = band(false);
+  for (const [k, v] of Object.entries({ '--cap-left': b.l, '--cap-right': b.r, '--cap-bottom': b.edge, '--cap-top-left': t.l, '--cap-top-right': t.r, '--cap-top': t.edge }))
+    captionsEl.style.setProperty(k, `${v}px`);
+}
 const CURSOR = Math.round(Math.min(W, H) * 0.035);
 cursorEl.setAttribute('width', String(CURSOR * 2));
 cursorEl.setAttribute('height', String(CURSOR * 2));
@@ -88,13 +118,23 @@ function camera(t) {
 }
 
 // The iframe is sized viewport x scale and its <html> gets CSS zoom (doc 02 §5); the camera layer translates.
+// The margin the camera may pan into shows the page's own background, not the stage's dark one.
+function pageColor() {
+  const d = frame.contentDocument;
+  for (const el of [d?.body, d?.documentElement]) {
+    const c = el && getComputedStyle(el).backgroundColor;
+    if (c && c !== 'transparent' && !/rgba\(.*,\s*0\)$/.test(c)) return c;
+  }
+  return '';
+}
 function layout(t) {
   const c = camera(t);
   const s = BASE * c.zoom;
   const w = PW * s, h = PH * s;
-  const tx = w <= W ? (W - w) / 2 : clamp(W / 2 - c.x * w, W - w, 0);
-  const ty = h <= H ? (H - h) / 2 : clamp(H / 2 - c.y * h, H - h, 0);
+  const tx = w <= W ? (W - w) / 2 : clamp(W / 2 - c.x * w, W - w - MARGIN.r, MARGIN.l);
+  const ty = h <= H ? (H - h) / 2 : clamp(H / 2 - c.y * h, H - h - MARGIN.b, MARGIN.t);
   proj.style.transform = `translate(${tx}px, ${ty}px)`;
+  stage.style.backgroundColor = pageColor();
   frame.style.width = `${w}px`;
   frame.style.height = `${h}px`;
   applyZoom(s);
@@ -127,6 +167,7 @@ function applyDo(step) {
     case 'fill': el.focus(); setValue(el, step.value, ['input', 'change']); break;
     case 'check': if (!el.checked) el.click(); break;
     case 'select': setValue(el, step.value, ['input', 'change']); break;
+    case 'scroll': break; // the projection shows the whole viewport: the camera does the move
     default: throw new Error(`step ${step.id}: ${step.do} is applied by the runtime`);
   }
 }
@@ -319,8 +360,28 @@ function describe(el, kind, id, toStage, scale) {
   return {
     kind, id, exists: true, rect: toStage(r), fontPx: css * scale, cssFontPx: css,
     bold: parseInt(cs.fontWeight, 10) >= 700, color: cs.color, overflow: clips,
-    text: (el.innerText ?? el.value ?? '').trim().slice(0, 80),
+    text: shownText(el).slice(0, 80),
+    // Borders are not what the text sits on: the contrast samples inside them.
+    inset: ['Top', 'Right', 'Bottom', 'Left'].map((s) => (parseFloat(cs[`border${s}Width`]) || 0) * scale),
   };
+}
+
+// What a viewer reads in an element: a field shows its value or else its placeholder; a checkbox, radio,
+// range, color or file input shows no text, and neither does a container whose picture fills more than a
+// quarter of it (a product card): doc 02 §7 then checks only its box; its texts are checked as targets.
+const NO_TEXT = new Set(['checkbox', 'radio', 'range', 'color', 'file', 'image', 'hidden']);
+const MEDIA = 'img, picture, svg, canvas, video';
+function shownText(el) {
+  if (el.localName === 'input' && NO_TEXT.has(el.type)) return '';
+  const box = el.getBoundingClientRect();
+  const area = box.width * box.height;
+  for (const m of el.querySelectorAll(MEDIA)) {
+    const r = m.getBoundingClientRect();
+    if (area && r.width * r.height > area / 4) return '';
+  }
+  if (el.localName === 'input' || el.localName === 'textarea') return (el.value || el.placeholder || '').trim();
+  if (el.localName === 'select') return (el.selectedOptions?.[0]?.textContent ?? '').trim();
+  return (el.innerText ?? el.textContent ?? '').trim();
 }
 
 // Layer texts are keyed layer:<id>:<n> (n in paint order); their size includes the pose's scale and
@@ -355,7 +416,7 @@ function inspect({ selectors = [], captions = [], layers = [] }) {
 }
 
 // Text made transparent (layout unchanged) so a capture shows only what is behind it.
-const HIDE = '[data-ek-hide], [data-ek-hide] * { color: transparent !important; -webkit-text-fill-color: transparent !important; fill: transparent !important; text-decoration-color: transparent !important; text-shadow: none !important; }';
+const HIDE = '[data-ek-hide], [data-ek-hide] *, [data-ek-hide]::placeholder, [data-ek-hide] *::placeholder { color: transparent !important; -webkit-text-fill-color: transparent !important; fill: transparent !important; text-decoration-color: transparent !important; text-shadow: none !important; }';
 function textHidden(on, { selectors = [], captions = [], layers = [] }) {
   for (const d of [document, doc()]) {
     if (!d.getElementById('ek-hide')) { const st = d.createElement('style'); st.id = 'ek-hide'; st.textContent = HIDE; d.head.append(st); }

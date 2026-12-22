@@ -63,6 +63,12 @@ test('studio edits, then the agent applies non-conflicting ops and stops on a co
   assert.equal(ok.code, 0, ok.err);
   assert.deepEqual(log().slice(0, 2), ['agent|agent: edit cap-2 text "Fast"→"Faster"', 'studio|studio: edit cap-1 text; edit cam-01 zoom']);
 
+  // Replacing an element in one batch (remove, then add with the same id) is not a conflict.
+  writeFileSync(join(work, 'replace.json'), JSON.stringify([{ op: 'remove', id: 'cap-2' }, { op: 'add', collection: 'captions', element: { id: 'cap-2', start: 2, end: 3, text: 'Replaced' } }]));
+  const replaced = await cli('compose', 'apply', join(work, 'replace.json'));
+  assert.equal(replaced.code, 0, replaced.err);
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).tracks.captions.find((c: { id: string }) => c.id === 'cap-2').text, 'Replaced');
+
   // Invalid result: rejected with the validation errors.
   writeFileSync(join(work, 'invalid.json'), JSON.stringify([{ op: 'update', id: 'cap-2', set: { end: 99 } }]));
   assert.match((await cli('compose', 'apply', join(work, 'invalid.json'))).err, /cap-2: start\/end must be ordered and inside the video/);

@@ -129,14 +129,21 @@ export function keyframesOf(tl: Timeline, routes: Record<string, Steps>, sceneTe
     const i = list.findIndex((s) => s.id === m?.[2]);
     if (i < 0) continue;
     const scene = tl.scenes.find((s) => a.t >= s.start && a.t < s.end);
-    const targets = list[i].target ? [selectorOf(list[i].target!)] : [];
+    // The element acted on is checked in the frame before the action (as it is clicked): the action may
+    // remove it, as a button that closes its own panel. After the action, what the route then expects.
+    const targets: string[] = [];
     for (const next of list.slice(i + 1)) {
       if (next.do) break;
-      if (next.target) targets.push(selectorOf(next.target));
+      // An expectation that something is absent (count 0) leaves nothing on screen to check.
+      if (next.target && !(next.expect === 'count' && Number(next.value) === 0)) targets.push(selectorOf(next.target));
     }
     const t = round(Math.min(a.t + AFTER_ACTION, (scene?.end ?? tl.video.duration) - 1 / tl.video.fps));
     const kfx: Keyframe = { t, reason: `${a.id} (${list[i].id})`, targets, captions: [] };
-    if (list[i].target) kfx.before = { t: round(Math.max(scene?.start ?? 0, a.t - 1 / tl.video.fps)), targets: [selectorOf(list[i].target!)], layers: [] };
+    if (list[i].target) {
+      const before = round(Math.max(scene?.start ?? 0, a.t - 1 / tl.video.fps));
+      out.push({ t: before, reason: `${a.id} (${list[i].id}) on its target`, targets: [selectorOf(list[i].target!)], captions: [] });
+      kfx.before = { t: before, targets: [selectorOf(list[i].target!)], layers: [] };
+    }
     out.push(kfx);
   }
   for (const c of tl.tracks.captions) if (c.important) out.push({ t: round((c.start + c.end) / 2), reason: `caption ${c.id}`, targets: [], captions: [c.id] });
@@ -172,8 +179,11 @@ export interface Measured {
   fontPx?: number;                // rendered size in stage pixels
   cssFontPx?: number;             // the element's own font-size (WCAG large text)
   bold?: boolean;
+  /** Border widths in stage pixels (top, right, bottom, left): the background is sampled inside them. */
+  inset?: number[];
   color?: string;
   overflow?: boolean;
+  /** The text the viewer reads: '' for a control that shows none (checkbox, range), so only its box is checked. */
   text?: string;
 }
 // warn and intended never block a cut (occlusion, layer-fidelity decisions 1 and 5).
@@ -188,13 +198,16 @@ export function evaluateItem(m: Measured, ctx: { area: Area; width: number; heig
   if (!m.exists || !m.rect) return [res('present', 'missing', 'visible at the keyframe', false)];
   const r = m.rect;
   const out: CheckResult[] = [];
-  out.push(res('overflow', m.overflow ? 'text overflows its box' : 'fits', 'fits', !m.overflow));
+  // A control that shows no text (a checkbox, a range) has no size or contrast to read.
+  const textless = m.kind === 'projection' && m.text === '';
+  if (!textless) out.push(res('overflow', m.overflow ? 'text overflows its box' : 'fits', 'fits', !m.overflow));
   const inside = r.x >= -0.5 && r.y >= -0.5 && r.x + r.w <= ctx.width + 0.5 && r.y + r.h <= ctx.height + 0.5;
   out.push(res('clipping', `${Math.round(r.x)},${Math.round(r.y)} ${Math.round(r.w)}x${Math.round(r.h)}`, `inside ${ctx.width}x${ctx.height}`, inside));
   const a = ctx.area;
   const safe = insideArea(r, a);
   out.push(res('safe-zone', `${Math.round(r.x)},${Math.round(r.y)} ${Math.round(r.w)}x${Math.round(r.h)}`,
     `${a.preset}: ${Math.round(a.left)},${Math.round(a.top)} to ${Math.round(a.right)},${Math.round(a.bottom)}${a.exclude.length ? ` minus ${a.exclude.length} cut-out(s)` : ''}`, safe));
+  if (textless) return out;
   const short = Math.min(ctx.width, ctx.height);
   const min = Math.round(short * (m.kind === 'caption' ? MIN_CAPTION : MIN_PRODUCT) * 10) / 10;
   out.push(res('min-size', Math.round((m.fontPx ?? 0) * 10) / 10, min, (m.fontPx ?? 0) >= min));

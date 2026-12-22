@@ -64,19 +64,23 @@ const steps: Steps = { format: 'ekorin.steps/1', steps: [
   { id: 'search', do: 'fill', target: 'testid=search', value: 'lens' },
   { id: 'six', expect: 'text', target: 'testid=result-count', value: '6 items' },
   { id: 'url', expect: 'url', value: '/x' },
+  { id: 'gone', expect: 'count', target: 'testid=banner', value: '0' },
   { id: 'reload', do: 'reload' },
 ] };
 
-test('keyframes: scene start, each action with its verified result, important captions', () => {
+test('keyframes: scene start, each action on its target and with its verified result, important captions', () => {
   const { timeline } = composeTimeline('route-a', steps, {});
   timeline.tracks.captions.push({ id: 'cap-1', start: 1, end: 3, text: 'Fast search', important: true },
     { id: 'cap-2', start: 3, end: 4, text: 'Plain' });
   const kf = keyframesOf(timeline, { 'route-a': steps });
   assert.deepEqual(kf.map((k) => [k.t, k.reason]), [
-    [0, 'scene sc-01 starts'], [1.9, 'act-01 (search)'], [2, 'caption cap-1'], [3.4, 'act-02 (reload)'],
+    [0, 'scene sc-01 starts'], [1.467, 'act-01 (search) on its target'], [1.9, 'act-01 (search)'], [2, 'caption cap-1'], [3.4, 'act-02 (reload)'],
   ]);
-  assert.deepEqual(kf[1].targets, ['[data-testid="search"]', '[data-testid="result-count"]']);
-  assert.deepEqual(kf[3].targets, []);
+  // The element acted on is checked as it is clicked: the action may remove it (a button closing its panel).
+  assert.deepEqual(kf[1].targets, ['[data-testid="search"]']);
+  // An expectation that something is absent (count 0) has nothing on screen to check.
+  assert.deepEqual(kf[2].targets, ['[data-testid="result-count"]']);
+  assert.deepEqual(kf[4].targets, []);
 });
 
 const caption = { kind: 'caption' as const, id: 'cap-1', exists: true, rect: { x: 100, y: 1500, w: 800, h: 100 },
@@ -93,6 +97,12 @@ test('evaluateItem passes a good caption and names each failure', () => {
   assert.ok(out.some((c) => c.check === 'clipping' && c.result === 'fail'));
   const missing = evaluateItem({ kind: 'projection', id: '[data-testid="x"]', exists: false }, { area, width: 1080, height: 1920, background: [] });
   assert.deepEqual(missing.map((c) => [c.check, c.result]), [['present', 'fail']]);
+});
+
+test('a control without text (checkbox, range) is checked for presence, clipping and safe zone only', () => {
+  const box = { kind: 'projection' as const, id: '[data-testid="available"]', exists: true, rect: { x: 100, y: 300, w: 26, h: 26 }, fontPx: 20, cssFontPx: 10, color: 'rgb(200, 200, 200)', overflow: false, text: '' };
+  const out = evaluateItem(box, { area, width: 1080, height: 1920, background: Array(10).fill([255, 255, 255]) });
+  assert.deepEqual(out.map((c) => [c.check, c.result]), [['clipping', 'pass'], ['safe-zone', 'pass']]);
 });
 
 test('product text uses the smaller threshold; large text needs 3:1', () => {
@@ -119,6 +129,7 @@ test('layers are checked only at rest: where they settle, mid-scene, and in othe
   assert.deepEqual(kf.map((k) => [k.t, k.reason, k.layers]), [
     [0, 'scene sc-01 starts', []],            // before the entrance: opacity 0
     [1, 'layer lay-1 at rest', ['lay-1']],
+    [1.467, 'act-01 (search) on its target', ['lay-1']],
     [1.9, 'act-01 (search)', ['lay-1']],
     [2.5, 'layer lay-1 at rest', ['lay-1']],   // mid-scene, held
     [2.8, 'caption cap-1', []],               // in a transition: not checked

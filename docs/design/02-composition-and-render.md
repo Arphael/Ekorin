@@ -146,7 +146,7 @@ interface EkorinRuntime {
 - **Chosen option (settled by the prototype, see `docs/prototype-results.md`):** the iframe element is sized to viewport × scale and the scale is applied as CSS `zoom` on the iframe's `<html>` (re-layout, native sharpness); the `camera` layer only translates. `transform: scale()` was equally sharp but not bit-exact with animated layers.
 - Code that measures inside the projection divides client rects by the current zoom.
 - Interpolation between keyframes with named easings (`linear`, `inOutCubic`, `outQuint`, precomputed `spring(k,d)`); the camera path is a pure function of `t`.
-- Limit: zoom ≥ 1 and never shows outside the projection (the runtime clamps `x,y`).
+- Limit: zoom ≥ 1. The runtime clamps `x,y` so the camera shows outside the projection only up to the safe margin of that side (the stage background shows in that strip); with no safe area, never. This lets an app's edge-pinned UI (side panels, toasts) be framed inside the safe area (decision 2026-12-17).
 
 ## 6. Render
 
@@ -175,6 +175,8 @@ Run on the DOM of every **keyframe** (start of each scene, each action, each `im
 | --- | --- |
 | Overflow / clipping | text elements with `scrollWidth > clientWidth`, active `text-overflow`, or rect outside the camera crop or the stage |
 | Minimum size | computed `font-size` × camera zoom × projection scale, compared with 4.3 % / 2.6 % of the short side |
+| Text-less targets | a checkbox, radio, range, color or file input, and a container whose picture fills more than a quarter of it (a product card), are checked as boxes only: present, clipping, safe zone. A field's text is its value, or else its placeholder. The element an action acts on is checked in the frame before the action, so an action that removes it (a button closing its panel) does not fail |
+| Absent, covered, bordered | an expectation that something is absent (`count` 0) adds no target. A product element a layer covers gets the occlusion warning instead of a contrast reading taken on the layer. Contrast samples inside the element's borders, so a colored border is not read as the background. A `scroll` step changes nothing in the page: it gives what follows its own keyframe and camera move (decision 2026-12-18) |
 | AA contrast | text color vs. effective background color (walk ancestors; if an image or gradient is underneath, sample pixels from the captured PNG) |
 | Safe zone | rect of captions and important text inside the preset's usable area (or intersection) |
 

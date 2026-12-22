@@ -34,6 +34,7 @@ const STEPS = {
     { id: 'all-items', expect: 'text', target: 'testid=result-count', value: '24 items' },
     { id: 'search-lens', do: 'fill', target: 'testid=search', value: 'lens' },
     { id: 'six-lenses', expect: 'text', target: 'testid=result-count', value: '6 items' },
+    { id: 'look-count', do: 'scroll', target: 'testid=result-count' },
     { id: 'open-detail', do: 'click', target: 'testid=gear-g-007' },
     { id: 'detail', expect: 'contains', target: 'testid=detail-name', value: 'Otterlens' },
     { id: 'add', do: 'click', target: 'testid=add-to-selection' },
@@ -51,6 +52,7 @@ test('validateSteps rejects unknown actions and missing targets', () => {
   assert.match(validateSteps({ format: 'x', steps: [] }).join(), /format/);
   assert.match(validateSteps({ format: 'ekorin.steps/1', steps: [{ id: 'a', do: 'hover', target: 'x' }] }).join(), /unknown action/);
   assert.match(validateSteps({ format: 'ekorin.steps/1', steps: [{ id: 'a', do: 'click' }] }).join(), /needs a target/);
+  assert.match(validateSteps({ format: 'ekorin.steps/1', steps: [{ id: 'a', do: 'scroll' }] }).join(), /needs a target/);
   assert.match(validateSteps({ format: 'ekorin.steps/1', steps: [{ id: 'a', do: 'goto', value: '/' }, { id: 'a', do: 'reload' }] }).join(), /duplicate/);
 });
 
