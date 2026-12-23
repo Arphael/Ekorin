@@ -345,10 +345,14 @@ function drawCursor(t, frameBox) {
 
 function drawCaptions(t) {
   const active = tl.tracks.captions.filter((c) => t >= c.start && t < c.end);
-  const html = active.map((c) => `<div class="caption ${c.style ?? ''}" data-caption="${c.id}"></div>`).join('');
   if (captionsEl.dataset.ids !== active.map((c) => c.id).join()) {
-    captionsEl.innerHTML = html;
-    for (const c of active) captionsEl.querySelector(`[data-caption="${c.id}"]`).textContent = c.text;
+    captionsEl.replaceChildren(...active.map((c) => {
+      const el = document.createElement('div');
+      el.className = `caption ${c.style ?? ''}`;
+      el.dataset.caption = c.id;
+      el.textContent = c.text;
+      return el;
+    }));
     captionsEl.dataset.ids = active.map((c) => c.id).join();
   }
   for (const c of active) if (c.style === 'title') drawTitle(captionsEl.querySelector(`[data-caption="${c.id}"]`), c, t);

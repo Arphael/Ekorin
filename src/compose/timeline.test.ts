@@ -167,3 +167,15 @@ test('the proof of a caption is an action of the timeline', () => {
   assert.equal(put('act-01'), '');
   assert.match(put('act-99'), /cap: proof: action act-99 does not exist/);
 });
+
+test('a caption id and style are plain names: they go into the page', () => {
+  const { timeline } = composeTimeline('route-a', steps, {});
+  const errorsOf = (id: string, style?: string) => {
+    const tl = structuredClone(timeline) as Timeline;
+    tl.tracks.captions = [{ id, start: 0, end: 2, text: 'Hi', style }];
+    return validateTimeline(tl, routes);
+  };
+  assert.deepEqual([...errorsOf('cap-1'), ...errorsOf('Cap_2', 'top wide')], []);
+  assert.match(errorsOf('"><img src=x>')[0], /id: letters, digits, dashes and underscores/);
+  assert.match(errorsOf('cap-1', 'top"><img src=x>')[0], /style: letters, digits/);
+});

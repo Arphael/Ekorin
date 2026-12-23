@@ -55,14 +55,33 @@ export function sceneFromTemplate(name: Template, v: TemplateVars): string {
 `;
 }
 
+const NAMED: Record<string, string> = { colon: ':', sol: '/', bsol: '\\', tab: '', newline: '', period: '.', amp: '&' };
+/** An address as the browser reads it: entities decoded, line breaks and tabs dropped, \ as /. */
+const address = (s: string) => s
+  .replace(/&#x([0-9a-f]+);?|&#(\d+);?|&(\w+);/gi, (all, hex, dec, name) => (name ? NAMED[name.toLowerCase()] ?? all : String.fromCodePoint(Math.min(hex ? parseInt(hex, 16) : Number(dec), 0x10ffff))))
+  .replace(/[\t\n\r]/g, '').replace(/\\/g, '/').trim();
+
+/** Every address a scene names, in attributes (quoted or not) and in CSS. */
+function addresses(html: string): string[] {
+  const out: string[] = [];
+  for (const m of html.matchAll(/\b(src|href|srcset|poster|action|formaction)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi)) {
+    const v = m[2] ?? m[3] ?? m[4];
+    out.push(...(m[1].toLowerCase() === 'srcset' ? v.split(/,\s+/).map((c) => c.trim().split(/\s+/)[0]) : [v]));
+  }
+  for (const m of html.matchAll(/url\(\s*["']?([^"')]*)/gi)) out.push(m[1]);
+  for (const m of html.matchAll(/image-set\(([^;}]*)/gi)) for (const s of m[1].matchAll(/["']([^"']*)["']/g)) if (!s[1].startsWith('image/')) out.push(s[1]);
+  return out.map(address);
+}
+
 /** Problems of a free scene; `exists` answers for workspace paths. */
 export function validateScene(id: string, html: string, exists: (path: string) => boolean): string[] {
   const errors: string[] = [];
   const err = (s: string) => errors.push(`${sceneFile(id)}: ${s}`);
   if (/<(script|iframe|frame|object|embed)\b/i.test(html)) err('no scripts, iframes, objects or embeds (a free scene may not show product UI)');
   if (/\bon[a-z]+\s*=/i.test(html)) err('no inline event handlers');
-  for (const m of html.matchAll(/\b(?:src|href|srcset)\s*=\s*["']([^"']*)["']|url\(\s*["']?([^"')]*)/gi)) {
-    const ref = (m[1] ?? m[2] ?? '').trim();
+  if (/@import\b/i.test(html)) err('no @import: write the styles in the scene');
+  if (/\bhttp-equiv\b/i.test(html)) err('no http-equiv (a scene does not navigate)');
+  for (const ref of addresses(html)) {
     if (!ref || ref.startsWith('#') || ref.startsWith('data:')) continue;
     if (/^([a-z][a-z0-9+.-]*:|\/\/)/i.test(ref) || (ref.startsWith('/') && !ref.startsWith('/__ekorin/assets/'))) err(`${ref}: only /__ekorin/assets/ files or data: URLs`);
     else if (ref.startsWith('/__ekorin/assets/') && (ref.includes('..') || !exists(`assets/${decodeURIComponent(ref.slice(17))}`))) err(`${ref} does not exist in assets/`);

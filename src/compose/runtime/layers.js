@@ -76,6 +76,17 @@ body, body :is(${TOP}), body ::backdrop { opacity: 0 !important; transition: non
   d.head.append(el);
 }
 
+/** Markup as nodes that run nothing. A shape file comes with the workspace and is drawn inside the app's page. */
+function inert(d, markup) {
+  const { content } = Object.assign(d.createElement('template'), { innerHTML: markup }); // parsed, not yet live
+  for (const el of content.querySelectorAll('*')) {
+    if (/^(script|iframe|frame|object|embed|base|link|meta)$/i.test(el.localName) || /^(on|(xlink:)?href$)/i.test(el.getAttribute('attributeName') ?? '')) { el.remove(); continue; }
+    for (const { name, value } of [...el.attributes])
+      if (/^on/i.test(name) || /^javascript:/i.test(value.replace(/[\u0000-\u0020]/g, ''))) el.removeAttribute(name);
+  }
+  return content;
+}
+
 const TRANSPARENT = 'rgba(0, 0, 0, 0)';
 
 /**
@@ -97,7 +108,7 @@ export function takePiece(d, layer, mode = layer.mode, shape = null, staged = fa
       if (!shape) throw new Error(`layer ${layer.id}: no shape file`);
       const svg = d.createElement('div');
       svg.style.cssText = `position:absolute;left:${-PAD}px;top:${-PAD}px;`;
-      svg.innerHTML = toSVG(shape, PAD);
+      svg.append(inert(d, toSVG(shape, PAD)));
       piece.node = svg;
     } else {
       const copy = styledClone(d, el);

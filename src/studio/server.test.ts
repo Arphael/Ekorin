@@ -43,6 +43,12 @@ test('studio API: session token, writes guarded, save merges by id, conflicts wr
     const page = await (await fetch(`${base}/studio/`, { headers: { cookie } })).text();
     assert.ok(page.includes(`<meta name="ekorin-token" content="${studio.token}">`));
     assert.equal((await fetch(`${base}/studio/api/state`)).status, 403);
+    // No other site may frame Studio, and nothing it sends is guessed to be another type.
+    for (const path of ['/studio/', '/studio/api/state', '/studio/missing.js']) {
+      const { headers } = await fetch(base + path, { headers: { cookie } });
+      assert.equal(headers.get('content-security-policy'), "frame-ancestors 'self'", path);
+      assert.equal(headers.get('x-content-type-options'), 'nosniff', path);
+    }
 
     const state = await (await fetch(`${base}/studio/api/state`, { headers: { cookie } })).json();
     assert.deepEqual(state.errors, []);
@@ -78,6 +84,18 @@ test('studio API: session token, writes guarded, save merges by id, conflicts wr
     const m = await merged.json();
     assert.deepEqual(m.timeline.tracks.captions.map((c: { id: string; text: string }) => [c.id, c.text]), [['cap-1', 'Any lens'], ['cap-2', 'Agent']]);
     assert.equal(m.message, 'studio: edit cap-1 text "Find any lens"→"Any lens"');
+
+    // A file saved half-written is not an event, and Studio goes on: the next valid one is.
+    const good = readFileSync(file, 'utf8');
+    const later = (await fetch(`${base}/studio/api/events`, { headers: { cookie }, signal: AbortSignal.timeout(8000) })).body!.getReader();
+    writeFileSync(file, good.slice(0, 40));
+    await new Promise((r) => setTimeout(r, 400));
+    writeFileSync(file, good.replace('Any lens', 'By hand'));
+    const until = Date.now() + 5000;
+    for (text = ''; !text.includes('By hand') && Date.now() < until;) text += new TextDecoder().decode((await later.read()).value);
+    assert.match(text, /"author":"disk"/);
+    await later.cancel();
+    writeFileSync(file, good);
 
     // Both changed cap-2: 409 with both values, nothing written.
     const before = readFileSync(file, 'utf8');

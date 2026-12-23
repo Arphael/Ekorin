@@ -18,9 +18,10 @@ writeFileSync(join(ws, 'routes', 'route-a', 'notes.txt'), 'private');
 const dev = createServer((req, res) => {
   if (req.url === '/') res.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><html><head><title>App</title></head><body>app</body></html>');
   else if (req.url === '/data.json') res.writeHead(200, { 'content-type': 'application/json' }).end(`{"host":"${req.headers.host}"}`);
+  else if (req.url === '/cookie') res.writeHead(200).end(req.headers.cookie ?? 'none');
   else res.writeHead(404).end();
 });
-dev.on('upgrade', (req, socket) => { socket.end('HTTP/1.1 101 Switching Protocols\r\n\r\npong'); });
+dev.on('upgrade', (req, socket) => { socket.end(`HTTP/1.1 101 Switching Protocols\r\n\r\npong ${req.headers.cookie}`); });
 await new Promise<void>((r) => dev.listen(0, '127.0.0.1', () => r()));
 const devUrl = `http://127.0.0.1:${(dev.address() as { port: number }).port}`;
 const server = await startCompositionServer({ workspace: ws, devUrl });
@@ -41,12 +42,25 @@ test('other requests pass through with the dev server host', async () => {
 test('upgrades are piped to the dev server', async () => {
   const { port } = new URL(server.url);
   const data = await new Promise<string>((resolve) => {
-    const s = connect(Number(port), '127.0.0.1', () => s.write(`GET /hmr HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n`));
+    const s = connect(Number(port), '127.0.0.1', () => s.write(`GET /hmr HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nCookie: ekorin_studio=key; app=1\r\n\r\n`));
     let buf = '';
     s.on('data', (d) => { buf += d; });
     s.on('end', () => resolve(buf));
   });
-  assert.match(data, /101 Switching Protocols[\s\S]*pong/);
+  assert.match(data, /101 Switching Protocols[\s\S]*pong app=1$/);
+});
+
+test('the Studio session cookie never reaches the app', async () => {
+  const sent = async (cookie: string) => (await fetch(`${server.url}/cookie`, { headers: { cookie } })).text();
+  assert.equal(await sent('a=1; ekorin_studio=key; b=2'), 'a=1; b=2');
+  assert.equal(await sent('ekorin_studio=key'), 'none');
+  assert.equal(await sent('my_ekorin_studio=1'), 'my_ekorin_studio=1');
+});
+
+test("Ekorin's own files are sent with nosniff; the app's headers stay as they are", async () => {
+  for (const p of ['runtime/clock.js', 'simulator.js', 'composition/timeline.json', 'routes/route-a/steps.json', 'missing'])
+    assert.equal((await fetch(`${server.url}/__ekorin/${p}`)).headers.get('x-content-type-options'), 'nosniff', p);
+  assert.equal((await fetch(`${server.url}/data.json`)).headers.get('x-content-type-options'), null);
 });
 
 test('runtime files and the simulator are served as JavaScript', async () => {

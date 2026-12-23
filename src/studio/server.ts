@@ -24,12 +24,11 @@ import { extname, join, resolve, sep } from 'node:path';
 import { audioFile } from '../render/audio.ts';
 import type { Shape, ShapeFile } from '../compose/layers.ts';
 import type { Timeline } from '../compose/timeline.ts';
-import type { ExtraRoutes } from '../compose/server.ts';
+import { STUDIO_COOKIE as COOKIE, type ExtraRoutes } from '../compose/server.ts';
 import { describe, merge, serialize } from './core.ts';
 import { commit, git } from '../cli/workspace.ts';
 import { TIMELINE } from './agent.ts';
 
-const COOKIE = 'ekorin_studio';
 const MAX_BODY = 8 << 20;
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -82,10 +81,12 @@ export function studioRoutes(opts: { workspace: string; uiDir: string; validate:
     timer = setTimeout(() => {
       const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
       if (text === known) return;
+      let timeline: Timeline;
+      try { timeline = JSON.parse(text); } catch { return; } // half-written or broken: wait for the next change
       known = text;
       const committed = git(opts.workspace, ['status', '--porcelain', '--', TIMELINE]).trim() === '';
       const [author, summary] = committed ? git(opts.workspace, ['log', '-1', '--format=%an%x00%s', '--', TIMELINE]).trim().split('\0') : ['disk', 'uncommitted edit'];
-      const event = `event: changed-on-disk\ndata: ${JSON.stringify({ author, summary, timeline: JSON.parse(text) })}\n\n`;
+      const event = `event: changed-on-disk\ndata: ${JSON.stringify({ author, summary, timeline })}\n\n`;
       for (const c of clients) c.write(event);
     }, 120);
   });
@@ -111,6 +112,8 @@ export function studioRoutes(opts: { workspace: string; uiDir: string; validate:
   const routes: ExtraRoutes = async (req, res, url, origin) => {
     const path = url.pathname;
     if (path !== '/studio' && !path.startsWith('/studio/')) return false;
+    res.setHeader('x-content-type-options', 'nosniff');
+    res.setHeader('content-security-policy', "frame-ancestors 'self'");
     const t = url.searchParams.get('t');
     if ((path === '/studio' || path === '/studio/') && t !== null) {
       if (!same(t, token)) { res.writeHead(403).end('invalid token'); return true; }

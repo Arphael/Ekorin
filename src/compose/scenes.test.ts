@@ -40,3 +40,14 @@ test('a free scene is self-contained and shows no product UI', () => {
   assert.match(bad('<img src="/__ekorin/assets/../brief.md">')[0], /does not exist/);
   assert.deepEqual(bad('<img src="/__ekorin/assets/logo.svg"><img src="data:image/png;base64,AA"><a href="#x"></a>'), []);
 });
+
+test('external addresses are refused however they are written', () => {
+  const bad = (html: string) => validateScene('s', `<html><body>${html}</body></html>`, exists);
+  for (const html of ['<img src=https://cdn.example/x.png>', '<img src="&#104;ttps://cdn.example/x.png">', '<img src="ht\ntps://cdn.example/x.png">', '<img src="\\\\cdn.example/x.png">',
+    '<img srcset="/__ekorin/assets/logo.svg 1x, https://cdn.example/x.png 2x">', '<video poster="https://cdn.example/x.png"></video>',
+    '<a href="java&Tab;script:alert(1)">x</a>', '<style>a { background: image-set("https://cdn.example/x.png" 1x) }</style>'])
+    assert.match(bad(html)[0] ?? '', /only \/__ekorin\/assets\//, html);
+  assert.match(bad('<style>@import "https://cdn.example/x.css";</style>')[0], /no @import/);
+  assert.match(bad('<meta content="0;url=https://cdn.example/" http-equiv=refresh>')[0], /no http-equiv/);
+  assert.deepEqual(bad('<img src=/__ekorin/assets/logo.svg><img srcset="data:image/png;base64,AA 1x, /__ekorin/assets/logo.svg 2x">'), []);
+});

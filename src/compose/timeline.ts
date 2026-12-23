@@ -246,6 +246,8 @@ export function validateTimeline(tl: Timeline, routes: Record<string, Steps>): s
   }
   for (const c of tl.tracks.captions) {
     if (!inRange(c.start) || !inRange(c.end) || c.end <= c.start) err(`${c.id}: start/end must be ordered and inside the video`);
+    if (!/^[\w-]+$/.test(c.id ?? '')) err(`caption ${c.id}: id: letters, digits, dashes and underscores`);
+    if (c.style !== undefined && !/^[\w -]*$/.test(c.style)) err(`${c.id}: style: letters, digits, spaces, dashes and underscores`);
     if (typeof c.text !== 'string' || !c.text.trim()) err(`${c.id}: text is empty`);
     if (c.proof !== undefined && !actionIds.has(c.proof)) err(`${c.id}: proof: action ${c.proof} does not exist`);
     for (const e of titleErrors(c)) err(`${c.id}: ${e}`);

@@ -9,13 +9,24 @@ function send(res, status, body) {
   res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
 }
 
+const MAX_BODY = 1 << 20;
+
+// Other sites open in the browser can reach this port: only local names, and writes only as JSON (which a page
+// of another site cannot send without permission).
+function refusal(req) {
+  if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(req.headers.host ?? '')) return [403, 'local requests only'];
+  if (!['GET', 'HEAD'].includes(req.method) && !/^application\/json\b/i.test(req.headers['content-type'] ?? '')) return [415, 'send application/json'];
+  return null;
+}
+
 async function readJson(req) {
   let raw = '';
-  for await (const chunk of req) raw += chunk;
+  for await (const chunk of req) if (raw.length <= MAX_BODY) raw += chunk;
+  if (raw.length > MAX_BODY) return undefined;
   try { return JSON.parse(raw || 'null'); } catch { return undefined; }
 }
 
-const server = createServer(async (req, res) => {
+async function handle(req, res) {
   const url = new URL(req.url, 'http://localhost');
   const [api, resource, id] = url.pathname.split('/').filter(Boolean);
   if (api !== 'api') return send(res, 404, { error: 'not found' });
@@ -33,6 +44,12 @@ const server = createServer(async (req, res) => {
     return send(res, r.status, r.body);
   }
   send(res, 404, { error: 'not found' });
+}
+
+const server = createServer((req, res) => {
+  const no = refusal(req);
+  if (no) return send(res, no[0], { error: no[1] });
+  handle(req, res).catch(() => { if (!res.headersSent) send(res, 400, { error: 'bad request' }); });
 });
 
 server.listen(PORT, '127.0.0.1', () => console.log(`weekly-schedule API on http://127.0.0.1:${PORT}`));
