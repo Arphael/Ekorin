@@ -36,7 +36,7 @@ ekorin studio [workspace]
 ## 3. Editing model
 
 1. In-memory state = parsed `timeline.json`. Each edit is an **operation** with an element id: `{ op: "update", id: "cap-1", patch: { text: "..." } }`, `add`, `remove`.
-2. Undo/redo: in-memory stack of inverse operations (lost on close; durable history is git).
+2. Undo/redo: in-memory stack of inverse operations (lost on close; durable history is git: the film's own, never Ekorin's repository).
 3. Live validation with the same JSON Schema and reference validators as the CLI; an invalid edit is not applied.
 4. **Save** (Ctrl+S or button): writes `timeline.json` in a stable format (sorted keys, 2 spaces, one element per line in tracks for clean diffs) and creates a local commit:
    - author and committer `studio <studio@ekorin.local>` (set through `GIT_AUTHOR_*`/`GIT_COMMITTER_*` variables, independent of global config);

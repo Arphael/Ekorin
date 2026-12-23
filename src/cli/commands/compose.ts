@@ -4,7 +4,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { CliError, commit, findWorkspace, frontendDir, git, readSource, routeDir, type Io } from '../workspace.ts';
+import { CliError, commit, findWorkspace, appDir, git, readSource, routeDir, type Io } from '../workspace.ts';
 import { validateSteps, type Steps } from '../steps.ts';
 import { composeTimeline, productScenes, validateTimeline, type Timeline } from '../../compose/timeline.ts';
 import { shapeFile } from '../../compose/layers.ts';
@@ -18,7 +18,8 @@ import { parseBrief, reopenDecision } from '../../brief/brief.ts';
 import { FORMATS, formatProblem, reframe } from '../../compose/reframe.ts';
 import { isApproved } from '../../simulator/hash.ts';
 import { startDevServer, stopDevServer } from '../devserver.ts';
-import { ffmpegAvailable, renderComposition } from '../../render/render.ts';
+import { renderComposition } from '../../render/render.ts';
+import { NO_FFMPEG, ffmpegAvailable } from '../../tools.ts';
 import { mixAudio, validateAudio } from '../../render/audio.ts';
 import { licensedAudio } from './brief.ts';
 
@@ -210,7 +211,7 @@ export function compositionErrors(ws: string, timeline: Timeline, routes: Record
 
 export async function session<T>(ws: string, port: number | undefined, fn: (url: string, t: Timeline, routes: Record<string, Steps>) => Promise<T>): Promise<T> {
   const { timeline, source, routes } = prepare(ws);
-  const dev = await startDevServer(frontendDir(ws, source), source.dev!.command, source.dev!.url);
+  const dev = await startDevServer(appDir(ws, source), source.dev!.command, source.dev!.url);
   let server;
   try {
     server = await startCompositionServer({ workspace: ws, devUrl: source.dev!.url, port });
@@ -238,7 +239,7 @@ export async function render(args: string[], io: Io): Promise<number> {
   if (!values.preview) throw new CliError('versioned cuts are made by ekorin cut; render needs --preview');
   if (!/^[\w-]+$/.test(values.name!)) throw new CliError('--name: letters, digits, dashes and underscores');
   const ws = findWorkspace(io.cwd);
-  if (!ffmpegAvailable()) throw new CliError('ffmpeg was not found on PATH');
+  if (!ffmpegAvailable()) throw new CliError(NO_FFMPEG);
   const outDir = join(ws, 'film', 'previews');
   mkdirSync(outDir, { recursive: true });
   const mp4 = join(outDir, `${values.name}.mp4`);

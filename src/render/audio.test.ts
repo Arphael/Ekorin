@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { audioFile, mixAudio, mixFilter, validateAudio, type AudioClip } from './audio.ts';
+import { FFMPEG, FFPROBE } from '../tools.ts';
 
 const clip = (over: Partial<AudioClip> = {}): AudioClip =>
   ({ id: 'aud-1', src: '../audio/track.wav', start: 1, in: 0, out: 2, gain: -6, fadeIn: 0.5, fadeOut: 0.5, ...over });
@@ -43,7 +44,7 @@ test('mixFilter: trim, gain, fades, delay, mix, cut to the video length', () => 
 // Real FFmpeg: a 2 s tone starting at 1 s over a 3 s silent video.
 const work = mkdtempSync(join(tmpdir(), 'ekorin-audio-'));
 after(() => rmSync(work, { recursive: true, force: true }));
-const ff = (...a: string[]) => spawnSync('ffmpeg', ['-y', '-hide_banner', '-loglevel', 'error', ...a], { encoding: 'utf8' });
+const ff = (...a: string[]) => spawnSync(FFMPEG, ['-y', '-hide_banner', '-loglevel', 'error', ...a], { encoding: 'utf8' });
 
 test('mixAudio adds the track without re-encoding the video', async () => {
   mkdirSync(join(work, 'audio'));
@@ -51,16 +52,16 @@ test('mixAudio adds the track without re-encoding the video', async () => {
   assert.equal(ff('-f', 'lavfi', '-i', 'sine=frequency=440:duration=4', join(work, 'audio', 'track.wav')).status, 0);
   const video = join(work, 'film.mp4');
   assert.equal(ff('-f', 'lavfi', '-i', 'color=c=black:s=64x64:r=10:d=3', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', video).status, 0);
-  const before = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,nb_frames', '-of', 'csv=p=0', video], { encoding: 'utf8' }).stdout.trim();
+  const before = spawnSync(FFPROBE, ['-v', 'error', '-show_entries', 'stream=codec_type,nb_frames', '-of', 'csv=p=0', video], { encoding: 'utf8' }).stdout.trim();
 
   await mixAudio({ video, workspace: work, duration: 3, clips: [clip({ fadeIn: 0, fadeOut: 0, gain: 0 })] });
-  const probe = (entries: string) => spawnSync('ffprobe', ['-v', 'error', '-show_entries', `stream=${entries}`, '-of', 'csv=p=0', video], { encoding: 'utf8' }).stdout.trim().split(/\r?\n/);
+  const probe = (entries: string) => spawnSync(FFPROBE, ['-v', 'error', '-show_entries', `stream=${entries}`, '-of', 'csv=p=0', video], { encoding: 'utf8' }).stdout.trim().split(/\r?\n/);
   assert.equal(probe('codec_type,nb_frames')[0], before, 'video stream copied as is');
   const [type, dur] = probe('codec_type,duration')[1].split(',');
   assert.equal(type, 'audio');
   assert.ok(Math.abs(Number(dur) - 3) < 0.1, `audio lasts the video: ${dur}`);
   // Silence before 1 s, tone after.
-  const db = (ss: string) => { const r = spawnSync('ffmpeg', ['-hide_banner', '-ss', ss, '-t', '0.8', '-i', video, '-af', 'volumedetect', '-f', 'null', '-'], { encoding: 'utf8' }); const m = r.stderr.match(/mean_volume: (-?[\d.]+|-inf) dB/); return m ? (m[1] === '-inf' ? -Infinity : Number(m[1])) : NaN; };
+  const db = (ss: string) => { const r = spawnSync(FFMPEG, ['-hide_banner', '-ss', ss, '-t', '0.8', '-i', video, '-af', 'volumedetect', '-f', 'null', '-'], { encoding: 'utf8' }); const m = r.stderr.match(/mean_volume: (-?[\d.]+|-inf) dB/); return m ? (m[1] === '-inf' ? -Infinity : Number(m[1])) : NaN; };
   assert.ok(db('0.1') < -60, `silent before the clip: ${db('0.1')}`);
   assert.ok(db('1.5') > -30, `tone during the clip: ${db('1.5')}`);
 });

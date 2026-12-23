@@ -4,7 +4,7 @@
 import { join, resolve } from 'node:path';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { CliError, commit, findWorkspace, frontendDir, readSource, type Io } from '../workspace.ts';
+import { CliError, commit, findWorkspace, appDir, readSource, type Io } from '../workspace.ts';
 import { compositionErrors, loadSteps, prepare, routeSteps, writeScene } from './compose.ts';
 import { briefChecks, evidenceProblems, freeTexts } from './cut.ts';
 import { convertLayer } from './layer.ts';
@@ -26,7 +26,7 @@ export async function studio(args: string[], io: Io): Promise<number> {
   const ws = findWorkspace(io.cwd);
   if (!existsSync(resolve(STUDIO_DIST, 'index.html'))) throw new CliError(`the Studio UI is not built (${STUDIO_DIST}); run npm run build:studio`);
   const { source } = prepare(ws);
-  const dev = await startDevServer(frontendDir(ws, source), source.dev!.command, source.dev!.url);
+  const dev = await startDevServer(appDir(ws, source), source.dev!.command, source.dev!.url);
   let server: CompositionServer | undefined;
   const routes = studioRoutes({ workspace: ws, uiDir: STUDIO_DIST, validate: (tl) => compositionErrors(ws, tl, routeSteps(ws, tl)), tools: tools(ws, () => `${server!.url}/__ekorin/composition/index.html`) });
   try {

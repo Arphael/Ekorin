@@ -12,6 +12,7 @@
     "node": ">=24"
   },
   "scripts": {
+    "setup": "npm ci && node bin/ekorin.mjs setup",
     "ekorin": "node bin/ekorin.mjs",
     "test": "node --test --test-concurrency=1 \"src/**/*.test.ts\" scripts/export-example.test.mjs",
     "build:studio": "vite build --config studio/vite.config.mjs"

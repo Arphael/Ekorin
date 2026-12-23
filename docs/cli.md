@@ -1,11 +1,14 @@
 # Ekorin CLI
 
-Status: development. Run from a clone with `npm install` then `npm link` (puts `ekorin` on your PATH), or `node bin/ekorin.mjs <command>`. The package is `private` until a JS build exists: Node does not strip TypeScript types inside `node_modules`.
+Status: development, on Windows. Needs Node 24 or later and Git; `npm run setup` in a clone installs the rest inside Ekorin's folder. Then `npm link` puts `ekorin` on your PATH, or use `node bin/ekorin.mjs <command>`. The package is `private` until a JS build exists: Node does not strip TypeScript types inside `node_modules`.
 
 | Command | What it does |
 | --- | --- |
-| `ekorin init <project> [--dir <path>]` | Creates the campaign workspace (default `~/ekorin/<project>/`) from `templates/workspace/`, with a local git repo: no remote, commits by `agent <agent@ekorin.local>`. |
-| `ekorin source <repo> <ref> [--package <path>] [--dev-command <cmd>] [--dev-url <url>]` | Resolves `<ref>` to a commit and extracts the frontend with `git archive` into `target/` (in a monorepo: the package plus root manifests and lockfiles). Writes `target/.ekorin-source.json`. The repository is only read. Running it again empties `target/` first, `node_modules` included, and says so: run `ekorin install` again. Without `--dev-url` the port comes from the dev command (`--port`, `-p`, `PORT=`), then `server.port` of the vite config, then the default of the framework; with no clue it assumes 5173 and warns. |
+| `ekorin setup` | Installs in `.tools/` (about 730 MB, ignored by Git) FFmpeg 9.0.2, whose download must match a fixed SHA-256, and the Chromium of the installed Playwright version. What is already there is kept. Ends with `ekorin doctor`. `npm run setup` runs `npm ci` first. |
+| `ekorin doctor` | Starts Git, FFmpeg and Chromium and says which are missing and how to get them. Exit 1 if any is. Ekorin does not use the FFmpeg on your PATH or Playwright's shared browsers. |
+| `ekorin init <project>/<film> [--dir <path>]` | Creates a film in `projects/<project>/films/<film>/` from `templates/workspace/`, with its own local history: no remote, commits by `agent <agent@ekorin.local>`. With `--dir`, in that folder. See [Films in Ekorin's repository](#films-in-ekorins-repository). |
+| `ekorin source <repo> <ref> [--package <path>] [--dev-command <cmd>] [--dev-url <url>]` | `<repo>` is a folder or a `.bundle` file. Resolves `<ref>` to a commit and extracts the frontend with `git archive` into `target/` (in a monorepo: the package plus root manifests and lockfiles). Writes `source.json`, versioned with the film: commit, package, dev server and the repository's name, which is a relative path if it is in the film's project (`<project>/films/<film>`) and otherwise its remote without credentials or its folder's name. Warns if the project's `<repo>.bundle` lacks the commit. The repository is only read. Running it again empties `target/` first, `node_modules` included, and says so: run `ekorin install` again. Without `--dev-url` the port comes from the dev command (`--port`, `-p`, `PORT=`), then `server.port` of the vite config, then the default of the framework; with no clue it assumes 5173 and warns. |
+| `ekorin source --restore [<repo>]` | Fills `target/` again with the commit in `source.json`, from the project's repository or its `.bundle`; a repository outside the project has to be given. Commits nothing, and leaves `target/` alone if it already has that commit. Commands that run the app ask for this when `target/` is missing or has another commit. |
 | `ekorin brief check [--render]` | Validates the YAML of `brief.md` (handoff §10): known fields only, types and allowed values, resolution matching the format, workspace files that exist, audio listed in `audio/LICENSES.md`, decision keys that name real fields. Render-affecting fields without a `confirmed` or `delegated` decision are listed as pending; with `--render` they fail the check. `ekorin source` writes `source.repo`, `ref` and `commit` into the brief, keeping its comments. |
 | `ekorin install [--ignore-scripts]` | Installs `target/` dependencies with the command the lockfile implies (`npm ci`, `pnpm install --frozen-lockfile`, `yarn install --frozen-lockfile`, else `npm install`). Runs the repository's install scripts; `--ignore-scripts` skips them, and a dependency that needs one may then not work. See [Running someone else's project](#running-someone-elses-project). |
 | `ekorin contract infer <route>` | Drafts `routes/<route>/api-contract.json` from the source and `routes/<route>/seed.json` (doc 04 §7), prints the approval table and the review list. |
@@ -23,13 +26,24 @@ Status: development. Run from a clone with `npm install` then `npm link` (puts `
 | `ekorin studio [--port <n>]` | Opens Ekorin Studio on `127.0.0.1:47817` (next free port if taken; `--port` pins it) and prints the URL with its session token. Saves are local commits authored `studio`. Pieces and titles are dragged and scaled in the preview; scene length, transitions and backgrounds are edited in the inspector. Doc 03 §5d. |
 | `ekorin check` | Runs the doc 02 §7 checks (present, overflow, clipping, safe zone, minimum size, contrast) on the composition's keyframes, including the texts of layers at rest. Exit 1 if any fails; occlusion by a layer is listed as a warning (or `intended` with the layer's `overlap`) and never fails. A title crossing other text fails; captions over pieces, abrupt movements, texts too short to read and claims shown before their `proof` are warnings (doc 02 §17). |
 | `ekorin cut [--workers <n>]` | Versioned cut `film/vNNN/` (`film.mp4` with the mixed `audio` track, `frames.sha256`, `keyframes/`, `report.json`, `storyboard.md`, `source/`). Refuses when the brief has errors or pending render decisions, a route's evidence is missing, failed or stale (source commit or contract changed), an important caption has no evidence, or any check fails. Never overwrites a cut; updates `film/versions.json` and commits `cut vNNN`. |
+| `ekorin history` | Adds to `HISTORY.md` the cuts it does not describe yet: date and what changed since the one before. `ekorin cut` does it too. |
 | `ekorin examples export <name> <dir> [--route a\|b\|c\|all]` | Exports an example app as a git repo with its route branches and tags (doc 01 §4). |
+
+## Films in Ekorin's repository
+
+A film in `projects/<project>/films/<film>/` has two histories.
+
+- **Local:** every save of Studio, the agent and the CLI, in the film's `.history/`. Git ignores it, so it stays on this machine. (A film elsewhere keeps it in `.git`, as any repository.)
+- **Ekorin's:** only what you commit. Git sees what is needed to go on editing, `HISTORY.md` and the last cut with its MP4. Captures, previews, `target/` and earlier cuts are left out by `projects/<project>/.gitignore`, which Ekorin writes. If you had committed an earlier cut, take it out with `git rm -r --cached` when you add the new one.
+
+In a clone, the first `ekorin` command run in a film starts a new local history; `ekorin source --restore` and `ekorin install` bring the app back.
 
 ## Running someone else's project
 
 `install` and the commands that start the dev server (`verify`, `preview`, `studio`, `render`, `check`, `cut`, `layer convert`) run the project's code with your permissions.
 
 - **Environment:** that code gets only the basic variables (system paths, user and temporary folders, language, proxy, Node version managers), not the tokens in your environment. If the project needs others, name them in `EKORIN_PASS_ENV` before running Ekorin, separated by commas: `EKORIN_PASS_ENV=NPM_TOKEN,API_URL`. Proxy variables are passed as they are, with their password if they have one.
+- **Packages:** an app with dependencies does not start until `ekorin install` has put them in `target/`; otherwise Node would use those of a folder above, Ekorin's included.
 - **Install scripts:** `ekorin install --ignore-scripts` does not run them, but the repository's package manager configuration still applies, and the project's code runs when the dev server starts.
 - **What this does not do:** the code can still read your files and use the network. Open a repository you do not trust in a virtual machine or container.
 

@@ -3,6 +3,7 @@
 import { spawn } from 'node:child_process';
 import { renameSync, rmSync } from 'node:fs';
 import { join, posix } from 'node:path';
+import { FFMPEG } from '../tools.ts';
 
 export interface AudioClip {
   id: string;
@@ -69,7 +70,7 @@ export async function mixAudio(o: { video: string; workspace: string; duration: 
   const args = ['-y', '-hide_banner', '-loglevel', 'error', '-i', o.video, ...inputs,
     '-filter_complex', mixFilter(o.clips, o.duration), '-map', '0:v', '-map', '[aout]',
     '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-t', s(o.duration), '-movflags', '+faststart', tmp];
-  const ff = spawn('ffmpeg', args);
+  const ff = spawn(FFMPEG, args);
   let stderr = '';
   ff.stderr.on('data', (d) => { stderr += d; });
   const code = await new Promise<number | null>((r) => ff.on('close', r));

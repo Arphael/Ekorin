@@ -10,6 +10,9 @@ export const SCENE_ID = /^[a-z0-9][a-z0-9-]*$/;
 
 export const sceneFile = (id: string) => `composition/scenes/${id}.html`;
 
+/** Ekorin's own font, the only thing outside assets/ that a scene may load. */
+const SCENE_FONTS = '/__ekorin/runtime/fonts.css';
+
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
 export interface TemplateVars { title?: string; body?: string; cta?: string; logo?: string; colors?: string[];
@@ -33,10 +36,11 @@ export function sceneFromTemplate(name: Template, v: TemplateVars): string {
 <head>
 <meta charset="utf-8">
 <!-- Ekorin free scene (${name}). Units: vw/vh/vmin are the stage. Animations run on the scene's time. -->
+<link rel="stylesheet" href="${SCENE_FONTS}">
 <style>
   html, body { margin: 0; width: 100vw; height: 100vh; overflow: hidden; }
   body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4vmin;
-    background: ${bg}; color: ${fg}; font-family: system-ui, sans-serif; text-align: center; padding: ${padding}; box-sizing: border-box; }
+    background: ${bg}; color: ${fg}; font-family: 'Ekorin Inter', sans-serif; text-align: center; padding: ${padding}; box-sizing: border-box; }
   h1 { font-size: 9vmin; margin: 0; }
   h2 { font-size: 7vmin; margin: 0; }
   p { font-size: 5vmin; margin: 0; line-height: 1.3; }
@@ -82,7 +86,7 @@ export function validateScene(id: string, html: string, exists: (path: string) =
   if (/@import\b/i.test(html)) err('no @import: write the styles in the scene');
   if (/\bhttp-equiv\b/i.test(html)) err('no http-equiv (a scene does not navigate)');
   for (const ref of addresses(html)) {
-    if (!ref || ref.startsWith('#') || ref.startsWith('data:')) continue;
+    if (!ref || ref.startsWith('#') || ref.startsWith('data:') || ref === SCENE_FONTS) continue;
     if (/^([a-z][a-z0-9+.-]*:|\/\/)/i.test(ref) || (ref.startsWith('/') && !ref.startsWith('/__ekorin/assets/'))) err(`${ref}: only /__ekorin/assets/ files or data: URLs`);
     else if (ref.startsWith('/__ekorin/assets/') && (ref.includes('..') || !exists(`assets/${decodeURIComponent(ref.slice(17))}`))) err(`${ref} does not exist in assets/`);
   }

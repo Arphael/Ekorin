@@ -1,8 +1,9 @@
 // Render engine (doc 02 §6), from the prototype: begin-frame capture, one browser per worker, frames
 // interleaved (frame f -> worker f % P, forward seeks only), a reorder buffer feeding one FFmpeg.
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chromium, type Browser } from 'playwright';
+import type { Browser } from 'playwright';
+import { FFMPEG, chromium } from '../tools.ts';
 
 export const CHROMIUM_ARGS = ['--force-color-profile=srgb', '--disable-gpu', '--font-render-hinting=none', '--disable-lcd-text',
   '--deterministic-mode', '--enable-begin-frame-control', '--run-all-compositor-stages-before-draw',
@@ -16,10 +17,6 @@ export interface RenderOptions {
   workers?: number;
 }
 export interface RenderResult { frames: number; hashes: string[]; msPerFrame: number; failures: unknown[]; errors: string[] }
-
-export function ffmpegAvailable(): boolean {
-  return spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0;
-}
 
 const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
 
@@ -67,7 +64,7 @@ export async function renderComposition(o: RenderOptions): Promise<RenderResult>
   const N = Math.max(1, Math.round(o.duration * o.fps));
   const errors: string[] = [];
   const browsers = await Promise.all([...Array(P)].map(() => chromium.launch({ args: CHROMIUM_ARGS })));
-  const ff = spawn('ffmpeg', ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(o.fps), '-i', '-',
+  const ff = spawn(FFMPEG, ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(o.fps), '-i', '-',
     '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '18', '-preset', 'medium', '-movflags', '+faststart', o.out]);
   let ffError = '';
   ff.stderr.on('data', (d) => { ffError += d; });

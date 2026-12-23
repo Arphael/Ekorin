@@ -1,6 +1,6 @@
 # Projects
 
-One folder per app: its repository and, later, its films.
+One folder per app: its repository and, in `films/`, its films (`ekorin init <project>/<film>`). What Git takes of a film: [docs/cli.md](../docs/cli.md#films-in-ekorins-repository).
 
 | Bundle | Contents |
 | --- | --- |
@@ -13,6 +13,8 @@ A `.bundle` is a whole Git repository in one file, because Git does not track a 
 ```
 git clone -c core.autocrlf=false projects/gear/repo.bundle projects/gear/repo
 ```
+
+To add another app, clone it to `projects/<project>/repo` and make its bundle with the command below. The bundle holds the app's code and whole history: think twice before adding a private one.
 
 After committing in a working copy, update its bundle. From `projects/gear/repo`:
 

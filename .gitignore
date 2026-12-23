@@ -1,5 +1,7 @@
 /Plan/
 node_modules/
+# FFmpeg and Chromium (ekorin setup)
+/.tools/
 .env
 .env.*
 !.env.example

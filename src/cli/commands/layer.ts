@@ -8,10 +8,9 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { chromium } from 'playwright';
 import { CliError, commit, findWorkspace, readSource, type Io } from '../workspace.ts';
 import { prepare, session } from './compose.ts';
-import { ffmpegAvailable } from '../../render/render.ts';
+import { FFMPEG, NO_FFMPEG, chromium, ffmpegAvailable } from '../../tools.ts';
 import { ARGS } from '../../checks/run.ts';
 import { serialize } from '../../studio/core.ts';
 import { SSIM_MIN, shapeFile, type Layer, type ShapeFile } from '../../compose/layers.ts';
@@ -20,7 +19,7 @@ const PAD = 24;
 
 /** Mean SSIM of two images of the same size (FFmpeg's ssim filter). */
 export function ssim(a: string, b: string): number {
-  const p = spawnSync('ffmpeg', ['-hide_banner', '-i', a, '-i', b, '-lavfi', 'ssim', '-f', 'null', '-'], { encoding: 'utf8' });
+  const p = spawnSync(FFMPEG, ['-hide_banner', '-i', a, '-i', b, '-lavfi', 'ssim', '-f', 'null', '-'], { encoding: 'utf8' });
   const m = p.stderr.match(/All:([\d.]+)/);
   if (!m) throw new CliError(`ssim failed: ${p.stderr.trim().split('\n').at(-1)}`);
   return Number(m[1]);
@@ -47,7 +46,7 @@ function convertible(ws: string, id: string): Layer {
   const l = (prepare(ws).timeline.tracks.layers ?? []).find((x) => x.id === id);
   if (!l) throw new CliError(`no layer ${id} in composition/timeline.json`);
   if (l.mode === 'shape') throw new CliError(`layer ${id} is already a shape (${shapeFile(id)})`);
-  if (!ffmpegAvailable()) throw new CliError('ffmpeg was not found on PATH');
+  if (!ffmpegAvailable()) throw new CliError(NO_FFMPEG);
   return l;
 }
 

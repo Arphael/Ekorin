@@ -1,5 +1,6 @@
 // ekorin CLI entry: dispatches to the command modules. `run` is in-process so tests can drive it.
 import { CliError, type Io } from './workspace.ts';
+import { doctor, setup } from './commands/setup.ts';
 import { init } from './commands/init.ts';
 import { source } from './commands/source.ts';
 import { install } from './commands/install.ts';
@@ -8,15 +9,18 @@ import { verify } from './commands/verify.ts';
 import { examples } from './commands/examples.ts';
 import { brief } from './commands/brief.ts';
 import { compose, preview, render, scene } from './commands/compose.ts';
-import { check, cut } from './commands/cut.ts';
+import { check, cut, history } from './commands/cut.ts';
 import { layer } from './commands/layer.ts';
 import { studio } from './commands/studio.ts';
 
 const USAGE = `Usage: ekorin <command>
 
-  init <project> [--dir <path>]              create a campaign workspace (default ~/ekorin/<project>)
+  setup                                      install FFmpeg and Chromium in Ekorin's own folder
+  doctor                                     what is missing to run Ekorin, and how to get it
+  init <project>/<film> [--dir <path>]       create a film in projects/<project>/films/<film>
   source <repo> <ref> [--package <path>]     extract the frontend at <ref> into target/
          [--dev-command <cmd>] [--dev-url <url>]
+  source --restore [<repo>]                  target/ again, at the commit in source.json
   brief check [--render]                     validate brief.md (--render: pending decisions fail)
   install [--ignore-scripts]                 install target/ dependencies (runs the repo's install scripts unless skipped)
   contract infer|show|approve <route>        simulated API contract of a route
@@ -32,11 +36,12 @@ const USAGE = `Usage: ekorin <command>
   studio [--port <n>]                        Ekorin Studio, the composition editor (127.0.0.1:47817)
   check                                      automatic checks (doc 02 §7) on the composition's keyframes
   cut [--workers <n>]                        versioned cut film/vNNN/ when brief, evidence and checks pass
+  history                                    HISTORY.md: what changed in each cut
   examples export <name> <dir> [--route a|b|c|all]
 `;
 
 const COMMANDS: Record<string, (args: string[], io: Io) => Promise<number> | number> = {
-  init, source, install, contract, verify, examples, brief, compose, scene, layer, studio, preview, render, check, cut,
+  setup, doctor, init, source, install, contract, verify, examples, brief, compose, scene, layer, studio, preview, render, check, cut, history,
 };
 
 export async function run(argv: string[], io: Io): Promise<number> {

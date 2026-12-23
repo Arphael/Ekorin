@@ -6,7 +6,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { chromium } from 'playwright';
+import { chromium } from '../tools.ts';
 import { run } from '../cli/main.ts';
 
 const ROOT = resolve(import.meta.dirname, '..', '..');
@@ -261,6 +261,17 @@ test('studio: edit a caption live, save as studio, camera key by dragging, undo,
     assert.deepEqual([cap.style, cap.color, cap.enter], ['title', '#f4f5f7', 0.2]);
     await page.locator('.clip.scene-clip', { hasText: 'route-a' }).last().click({ position: { x: 20, y: 10 } });
     assert.equal(await field('Length (s)').inputValue(), '6');
+    // Replaying a fill gives the focus to the app's field: the keys are still Studio's, and none is typed there.
+    const search = composition.frameLocator('#projection').locator('[data-testid="search"] input, input[data-testid="search"]').first();
+    await page.locator('.scene-main', { hasText: 'sc-02' }).click();
+    await page.waitForTimeout(1500);
+    const [clock, typed] = [await page.locator('.time').first().textContent(), await search.inputValue()];
+    await search.focus();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('k');
+    await page.waitForTimeout(300);
+    assert.notEqual(await page.locator('.time').first().textContent(), clock);
+    assert.equal(await search.inputValue(), typed);
     // Pressed faster than the preview can follow, it still ends on the frame of the playhead.
     await page.locator('.scene-main', { hasText: 'sc-02' }).click();
     for (let i = 0; i < 75; i++) await page.keyboard.press('ArrowRight');

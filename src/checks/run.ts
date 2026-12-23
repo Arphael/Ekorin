@@ -1,7 +1,7 @@
 // Runs the doc 02 §7 checks on every keyframe of a composition, in a normal headless Chromium.
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { chromium } from 'playwright';
+import { chromium } from '../tools.ts';
 import type { Timeline } from '../compose/timeline.ts';
 import type { Steps } from '../cli/steps.ts';
 import { captionClashes, evaluateItem, hiddenShare, keyframesOf, occlusions, safeArea, timingChecks, type CheckResult, type Keyframe, type Measured, type Rgb } from './checks.ts';

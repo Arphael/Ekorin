@@ -2,7 +2,7 @@
 // Evidence is marked simulated: it proves what the frontend sends, receives and shows, not server rules.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { CliError, commit, findWorkspace, frontendDir, readSource, type Io } from '../workspace.ts';
+import { CliError, commit, findWorkspace, appDir, readSource, type Io } from '../workspace.ts';
 import { loadRoute } from './contract.ts';
 import { runStep, validateSteps, type Steps } from '../steps.ts';
 import { createSimulator, type Contract, type Seed } from '../../simulator/simulator.ts';
@@ -30,8 +30,8 @@ export async function verify(args: string[], io: Io): Promise<number> {
   rmSync(evidenceDir, { recursive: true, force: true });
   mkdirSync(evidenceDir, { recursive: true });
 
-  const { chromium } = await import('playwright');
-  const server = await startDevServer(frontendDir(ws, source), source.dev.command, source.dev.url);
+  const { chromium } = await import('../../tools.ts');
+  const server = await startDevServer(appDir(ws, source), source.dev.command, source.dev.url);
   const results: { id: string; status: 'passed' | 'failed' | 'skipped'; ok: boolean; error?: string; screenshot?: string }[] = [];
   const sim = createSimulator(contract, seed);
   let browser;

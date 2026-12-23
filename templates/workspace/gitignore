@@ -1,4 +1,6 @@
-# Recreated from the commit in target/.ekorin-source.json
+# This film's local history, when it is inside a project
+.history/
+# Recreated with ekorin source --restore from the commit in source.json
 target/
 film/previews/
 projection/node_modules/

@@ -6,7 +6,8 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { chromium, type Browser, type Page } from 'playwright';
+import type { Browser, Page } from 'playwright';
+import { FFMPEG, chromium } from '../../tools.ts';
 
 const RUNTIME = import.meta.dirname;
 const ZOOM = 2;
@@ -48,7 +49,7 @@ before(async () => { browser = await chromium.launch({ args: ['--force-color-pro
 after(async () => { await browser?.close(); rmSync(work, { recursive: true, force: true }); });
 
 function ssim(a: string, b: string): number {
-  const p = spawnSync('ffmpeg', ['-hide_banner', '-i', a, '-i', b, '-lavfi', 'ssim', '-f', 'null', '-'], { encoding: 'utf8' });
+  const p = spawnSync(FFMPEG, ['-hide_banner', '-i', a, '-i', b, '-lavfi', 'ssim', '-f', 'null', '-'], { encoding: 'utf8' });
   return Number(p.stderr.match(/All:([\d.]+)/)?.[1] ?? 0);
 }
 

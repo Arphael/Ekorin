@@ -1,7 +1,7 @@
 // A layer over an app that has scrolled stays exactly on its element (the projection is zoomed).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
+import { chromium } from '../tools.ts';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';

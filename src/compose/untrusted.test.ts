@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { chromium } from 'playwright';
+import { chromium } from '../tools.ts';
 import { startCompositionServer } from './server.ts';
 
 const ws = mkdtempSync(join(tmpdir(), 'ekorin-untrusted-'));

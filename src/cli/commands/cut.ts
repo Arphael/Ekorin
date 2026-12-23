@@ -6,9 +6,11 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { parseArgs } from 'node:util';
 import { CliError, commit, findWorkspace, git, readSource, routeDir, type Io } from '../workspace.ts';
+import { writeHistory, writeProjectIgnore } from '../project.ts';
 import { parseBrief, validateBrief } from '../../brief/brief.ts';
 import { contractHash } from '../../simulator/hash.ts';
-import { ffmpegAvailable, renderComposition } from '../../render/render.ts';
+import { renderComposition } from '../../render/render.ts';
+import { NO_FFMPEG, ffmpegAvailable } from '../../tools.ts';
 import { formatChecks, runChecks } from '../../checks/run.ts';
 import { nextVersion } from '../../checks/checks.ts';
 import { licensedAudio } from './brief.ts';
@@ -18,6 +20,16 @@ import { sceneFile, sceneTexts } from '../../compose/scenes.ts';
 import { layerBlocker, shapeDiff, shapeFile, type ShapeFile } from '../../compose/layers.ts';
 import { audioFile, mixAudio } from '../../render/audio.ts';
 import { createHash } from 'node:crypto';
+
+/** ekorin history: HISTORY.md without making a cut. */
+export function history(_args: string[], io: Io): number {
+  const ws = findWorkspace(io.cwd);
+  writeHistory(ws);
+  writeProjectIgnore(ws);
+  commit(ws, 'history');
+  io.log(`Wrote ${join(ws, 'HISTORY.md')}`);
+  return 0;
+}
 
 const readJson = <T>(file: string): T => JSON.parse(readFileSync(file, 'utf8'));
 
@@ -79,7 +91,7 @@ function cutBlockers(ws: string): string[] {
 export async function cut(args: string[], io: Io): Promise<number> {
   const { values } = parseArgs({ args, options: { workers: { type: 'string', default: '2' } } });
   const ws = findWorkspace(io.cwd);
-  if (!ffmpegAvailable()) throw new CliError('ffmpeg was not found on PATH');
+  if (!ffmpegAvailable()) throw new CliError(NO_FFMPEG);
   const blockers = cutBlockers(ws);
   if (blockers.length) throw new CliError(`no cut:\n- ${blockers.join('\n- ')}`);
 
@@ -141,7 +153,9 @@ export async function cut(args: string[], io: Io): Promise<number> {
     versions.cuts.push({ version, createdAt: report.createdAt, workspaceCommit, sourceCommit: source.commit, film: `film/${version}/film.mp4` });
     versions.latestVerified = version;
     writeFileSync(versionsFile, JSON.stringify(versions, null, 2) + '\n');
+    writeHistory(ws, version);
     commit(ws, `cut ${version}`);
+    writeProjectIgnore(ws);
     io.log(`Cut ${version}: film/${version}/film.mp4 (${r.frames} frames, ${checks.keyframes.length} keyframes checked)`);
     return 0;
   });

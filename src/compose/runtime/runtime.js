@@ -48,7 +48,9 @@ async function loadShapes() {
 await loadShapes();
 const overrides = {}; // set by ekorin layer convert while it compares live and shape
 
-// The film's own fonts (video.fonts), from the workspace; titles use the first one.
+// Ekorin's font (fonts.css), loaded before the first frame, and the film's own (video.fonts), from the
+// workspace; titles use the first of these.
+await document.fonts.load('600 20px "Ekorin Inter"', 'a\u0142');
 const loaded = new Set();
 async function loadFonts() {
   const fonts = tl.video.fonts ?? [];
@@ -255,13 +257,31 @@ async function advance(ms) {
   await win().__ek.advanceTo(ms - docOffset);
 }
 
+// In Studio's viewer the keys belong to Studio, also when the focus is in here: a replayed fill focuses the
+// app's field, which keeps it so that the frame looks as in the film.
+const inStudio = new URLSearchParams(location.search).has('studio');
+function keysToStudio(w) {
+  if (!inStudio) return;
+  w.addEventListener('keydown', (e) => {
+    if (!e.isTrusted) return;
+    const { key, code, ctrlKey, metaKey, shiftKey, altKey } = e;
+    const free = parent.document.body.dispatchEvent(new parent.KeyboardEvent('keydown', { key, code, ctrlKey, metaKey, shiftKey, altKey, bubbles: true, cancelable: true }));
+    e.stopImmediatePropagation();
+    if (!free || !(ctrlKey || metaKey || /^(Tab|F\d+)$/.test(key))) e.preventDefault(); // nothing is typed in the app
+  }, true);
+}
+keysToStudio(window);
+
 function loadDoc(url) {
+  // The page that had the focus goes away, and its successor cannot pass the keys on until it has loaded.
+  if (inStudio && parent.document.activeElement?.contentWindow === window) parent.document.activeElement.blur();
   return new Promise((resolve) => {
     frame.addEventListener('load', resolve, { once: true });
     if (url) win().location.replace(url);
     else win().location.reload();
   }).then(async () => {
     if (!win().__ek) throw new Error('the projection page has no Ekorin clock (is it served through the Ekorin server?)');
+    keysToStudio(win());
     applyZoom(currentZoom);
     await win().__ek.loaded;
     docOffset = state.ms;
@@ -381,7 +401,9 @@ async function enterFree(scene) {
     sceneFrame.addEventListener('error', reject, { once: true });
     sceneFrame.src = `/__ekorin/composition/scenes/${scene.id}.html`;
   });
+  keysToStudio(sceneFrame.contentWindow);
   const d = sceneFrame.contentDocument;
+  d.documentElement.getBoundingClientRect(); // a font starts to load when the text is laid out
   await d.fonts.ready;
   await Promise.all([...d.images].map((i) => i.decode().catch(() => {})));
 }

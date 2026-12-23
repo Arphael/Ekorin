@@ -6,7 +6,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { chromium } from 'playwright';
+import { FFPROBE, chromium } from '../tools.ts';
 import { run } from '../cli/main.ts';
 import { startDevServer, stopDevServer } from '../cli/devserver.ts';
 import { startCompositionServer } from './server.ts';
@@ -139,7 +139,7 @@ test('compose, seek and render gear route A', async () => {
   assert.equal(h1.length, 55);
   assert.deepEqual(readFileSync(join(previews, 'b.frames.sha256'), 'utf8').trim().split('\n'), h1);
   assert.ok(new Set(h1).size > 5, 'the film changes over time');
-  const probe = spawnSync('ffprobe', ['-v', 'error', '-count_frames', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_frames,width,height', '-of', 'csv=p=0', join(previews, 'a.mp4')], { encoding: 'utf8' });
+  const probe = spawnSync(FFPROBE, ['-v', 'error', '-count_frames', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_frames,width,height', '-of', 'csv=p=0', join(previews, 'a.mp4')], { encoding: 'utf8' });
   assert.equal(probe.stdout.trim(), '1080,1920,55');
   await assert.rejects(fetch('http://localhost:5173'));
 
