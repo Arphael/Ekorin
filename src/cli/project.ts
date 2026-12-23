@@ -14,7 +14,7 @@ export function writeProjectIgnore(ws: string): void {
     return typeof version === 'string' ? [`!/films/${film}/film/${version}/`] : [];
   });
   writeFileSync(join(project, '.gitignore'), ['# Written by ekorin init and ekorin cut: what stays on this machine.',
-    '/films/*/.history/', '/films/*/film/v*/', ...last, '/films/*/film/*/keyframes/', '/films/*/film/last-failed-checks/', ''].join('\n'));
+    '/films/*/.history/', '/films/*/film/v*/', ...last, '/films/*/film/*/keyframes/', '/films/*/film/last-failed-checks/', '/films/*/routes/*/evidence/*.png', ''].join('\n'));
 }
 
 const TITLE = '# History\n\nWhat changed in each cut, from the film\'s local history. Written by `ekorin cut` and `ekorin history`.\n';

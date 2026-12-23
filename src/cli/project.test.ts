@@ -48,11 +48,11 @@ test('init <project>/<film> creates the film in projects/, and its commits stay 
 
 test("Ekorin's Git sees the last cut without captures; the local history keeps every cut but the MP4s", () => {
   const dir = film('launch');
-  put(dir, ['v001', 'v002'].flatMap((v) => [`film/${v}/film.mp4`, `film/${v}/report.json`, `film/${v}/keyframes/01.png`]).concat('film/last-failed-checks/01.png', 'film/previews/a.mp4', 'target/app.js'));
+  put(dir, ['v001', 'v002'].flatMap((v) => [`film/${v}/film.mp4`, `film/${v}/report.json`, `film/${v}/keyframes/01.png`]).concat('film/last-failed-checks/01.png', 'film/previews/a.mp4', 'target/app.js', 'routes/a/evidence/01-open.png', 'routes/a/evidence/verify.json'));
   writeFileSync(join(dir, 'film', 'versions.json'), JSON.stringify({ cuts: [], latestVerified: 'v002' }));
   writeProjectIgnore(dir);
-  const seen = git(outer, 'ls-files', '-o', '--exclude-standard').split('\n').filter((f) => /films\/launch\/(film|target|\.history)/.test(f)).map((f) => f.split('launch/')[1]);
-  assert.deepEqual(seen, ['film/v002/film.mp4', 'film/v002/report.json', 'film/versions.json']);
+  const seen = git(outer, 'ls-files', '-o', '--exclude-standard').split('\n').filter((f) => /films\/launch\/(film|target|routes\/a|\.history)/.test(f)).map((f) => f.split('launch/')[1]);
+  assert.deepEqual(seen, ['film/v002/film.mp4', 'film/v002/report.json', 'film/versions.json', 'routes/a/evidence/verify.json']);
   commit(dir, 'cut v002');
   const kept = filmGit(dir, ['ls-files']).split('\n');
   assert.ok(kept.includes('film/v001/keyframes/01.png'));

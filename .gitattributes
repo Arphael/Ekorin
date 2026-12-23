@@ -1,0 +1,2 @@
+# npm link rewrites its first line with LF: with CRLF, Git would show it as modified.
+bin/ekorin.mjs text eol=lf
