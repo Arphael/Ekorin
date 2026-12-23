@@ -1,2 +1,9 @@
 /Plan/
 node_modules/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+# Working copies of projects/*/repo*.bundle
+/projects/*/repo*/
