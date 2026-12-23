@@ -13,6 +13,7 @@
 //   POST /studio/api/fragment { route }         the initial composition of a verified route, to insert
 //   POST /studio/api/scene    { template, id }  writes composition/scenes/<id>.html (saved with the timeline)
 //   POST /studio/api/check    { timeline }      the doc 02 §7 checks on the editor's timeline
+//   POST /studio/api/moments  { timeline }      a picture of each title's moment, with its approved style frame
 //   POST /studio/api/convert  { id }            ekorin layer convert on the saved timeline (commits)
 //   POST /studio/api/shapes   { id, shapes }    edits a shape file; commits as studio
 // Every API call needs the cookie; writes also need the X-Ekorin-Token header and no foreign Origin.
@@ -42,6 +43,7 @@ export interface StudioTools {
   fragment(route: string): Timeline;
   scene(template: string, id: string): void;
   check(tl: Timeline): Promise<unknown>;
+  moments(tl: Timeline): Promise<unknown[]>;
   convert(id: string): Promise<string>;
   shapes(id: string, shapes?: Shape[]): { file: ShapeFile; blocker: string | null };
 }
@@ -153,16 +155,16 @@ export function studioRoutes(opts: { workspace: string; uiDir: string; validate:
     if (!writable(req, origin)) { res.writeHead(403).end('missing token header or foreign origin'); return true; }
     let input: { base?: Timeline; timeline?: Timeline; route?: string; template?: string; id?: string; shapes?: Shape[] };
     try { input = await body(req) as typeof input; } catch (e) { json(res, 400, { error: (e as Error).message }); return true; }
-    if (tools && ['fragment', 'scene', 'check', 'convert', 'shapes'].includes(api)) {
+    if (tools && ['fragment', 'scene', 'check', 'moments', 'convert', 'shapes'].includes(api)) {
       try {
         if (api === 'fragment') json(res, 200, { fragment: tools.fragment(String(input.route)) });
         else if (api === 'scene') { tools.scene(String(input.template), String(input.id)); json(res, 200, {}); }
-        else if (api === 'check') {
+        else if (api === 'check' || api === 'moments') {
           // Validated first: free scene ids name files that the checks read.
           if (!input.timeline) throw new Error('timeline is required');
           const errors = opts.validate(input.timeline);
           if (errors.length) { json(res, 422, { errors }); return true; }
-          json(res, 200, await tools.check(input.timeline));
+          json(res, 200, api === 'check' ? await tools.check(input.timeline) : { moments: await tools.moments(input.timeline) });
         }
         else if (api === 'convert') json(res, 200, { message: await tools.convert(String(input.id)) });
         else { if (!Array.isArray(input.shapes)) throw new Error('shapes is required'); json(res, 200, tools.shapes(String(input.id), input.shapes)); }

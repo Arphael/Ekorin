@@ -10,7 +10,7 @@ import { snapBox } from '../../../src/studio/edit.ts';
 type Ekc = { init: Promise<void>; seek(t: number): Promise<void>; update(tl: Timeline): Promise<void>; pick(x: number, y: number): string | null; safeZone(on: boolean): void; layerBox(id: string): Box | null; captionBox(id: string): Box | null; safeArea: Area | null };
 type Box = { x: number; y: number; w: number; h: number };
 export type Move = { dx: number; dy: number; k: number };
-export interface ViewerApi { seek(t: number): Promise<void>; update(tl: Timeline): Promise<void>; reload(): void; safeBox(): ReturnType<typeof safeBox> | null }
+export interface ViewerApi { seek(t: number): Promise<void>; update(tl: Timeline): Promise<void>; reload(): void; safeBox(): ReturnType<typeof safeBox> | null; safeArea(): Area | null }
 export type ViewerMode = { kind: 'none' } | { kind: 'camera'; x: number; y: number; zoom: number } | { kind: 'pick'; label: string } | { kind: 'box'; id: string; of: 'layers' | 'captions'; label: string };
 
 interface Props {
@@ -36,6 +36,7 @@ export const Viewer = forwardRef<ViewerApi, Props>(function Viewer({ size, safe,
     seek: async (t) => { await ekc()?.seek(t); },
     update: async (tl) => { await ekc()?.update(tl); },
     safeBox: () => safeOf(),
+    safeArea: () => ekc()?.safeArea ?? null,
     reload: () => { setLoading(true); setKey((k) => k + 1); },
   }), []);
 

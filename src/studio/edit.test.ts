@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import type { Timeline } from '../compose/timeline.ts';
 import { applyAll } from './core.ts';
 import { validateTimeline } from '../compose/timeline.ts';
-import { addTitle, appView, blocks, duplicateScene, insertBlock, liftLayer, lookOps, moveScene, poseOps, resizeScene, shiftOp, snapBox, titleOps, transitionOps } from './edit.ts';
+import { addTitle, appView, backdropOnly, blocks, cropOps, driftOps, duplicateScene, insertBlock, lanes, liftLayer, lookOps, moments, morphInto, moveScene, poseOps, resizeScene, shiftOp, snapBox, styleOfTitle, titleOps, titleStyleOps, transitionOps } from './edit.ts';
 
 const tl = (): Timeline => ({
   schema: 'ekorin.timeline/1',
@@ -175,4 +175,87 @@ test('snapBox: a piece sticks to the center of the frame and to the safe box, on
   assert.deepEqual(snapBox({ x: 394, y: 106, w: 200, h: 50 }, frame, safe), { dx: 6, dy: -6, guides: { x: 500, y: 100 } });
   assert.deepEqual(snapBox({ x: 693, y: 300, w: 200, h: 50 }, frame, safe), { dx: 7, dy: 0, guides: { x: 900, y: null } });
   assert.deepEqual(snapBox({ x: 95, y: 300, w: 200, h: 50 }, frame, null), { dx: 0, dy: 0, guides: { x: null, y: null } });
+});
+
+test('cropOps: one side at a time, and no crop left behind when nothing is cut', () => {
+  const cut = run(film(), cropOps(film(), 'lay-01', 'top', 12));
+  assert.deepEqual(cut.tracks.layers![0].crop, { top: 12 });
+  const two = run(cut, cropOps(cut, 'lay-01', 'left', -8));
+  valid(two);
+  assert.deepEqual(two.tracks.layers![0].crop, { top: 12, left: -8 });
+  const one = run(two, cropOps(two, 'lay-01', 'left', undefined));
+  assert.equal('crop' in run(one, cropOps(one, 'lay-01', 'top', 0)).tracks.layers![0], false);
+});
+
+test('morphInto: another element takes over where the piece is, which keeps the state it had', () => {
+  const t = run(film(), morphInto(film(), 'lay-02', '.total', 6.25));
+  valid(t);
+  const [, from, to] = t.tracks.layers!;
+  assert.equal(from.hold, 6.25);
+  assert.deepEqual([to.id, to.scene, to.source, to.morph], ['lay-03', 'sc-02', '.total', { from: 'lay-02', start: 6.25, end: 7.85, ease: 'cinematic', swap: true }]);
+  assert.deepEqual(to.keyframes, [{ t: 7.85, x: 517, y: 900, scale: 1.167 }]);
+  assert.throws(() => morphInto(film(), 'lay-01', '.x', 6), /lay-01 already turns into lay-02/);
+  assert.throws(() => morphInto(film(), 'lay-02', '.x', 5.5), /still changing/);
+  assert.throws(() => morphInto(film(), 'lay-02', '.x', 7.8), /no time left/);
+  assert.throws(() => morphInto(tl(), 'lay-01', '.x', 5), /background/);
+  // One that already holds an earlier state keeps it.
+  const held = run(film(), [{ op: 'update', id: 'lay-02', set: { hold: 5.2 } }]);
+  assert.equal(run(held, morphInto(held, 'lay-02', '.total', 6.25)).tracks.layers![1].hold, 5.2);
+});
+
+test('driftOps: a still stretch moves slowly to its end; one that already moves is left alone', () => {
+  const still = (keyframes: object[], o = {}) => { const t = film(); t.tracks.layers = [{ ...t.tracks.layers![0], keyframes, ...o } as never]; return t; };
+  const after = (t: Timeline, at: number) => { const n = run(t, driftOps(t, 'lay-01', at)); valid(n); return n.tracks.layers![0].keyframes; };
+  assert.deepEqual(after(still([{ t: 3.5, x: 500, y: 900 }]), 4), [{ t: 3.5, x: 500, y: 900 }, { t: 8, x: 500, y: 895.95, scale: 1.009, ease: 'linear' }]);
+  // Up to the next keyframe, when that one repeats the pose; what comes later stays.
+  assert.deepEqual(after(still([{ t: 4, x: 1, y: 100 }, { t: 6, x: 1, y: 100, ease: 'smooth' }, { t: 7, x: 9, y: 100 }]), 5),
+    [{ t: 4, x: 1, y: 100 }, { t: 6, x: 1, y: 98.2, scale: 1.004, ease: 'linear' }, { t: 7, x: 9, y: 100 }]);
+  // Its delay counts, and a piece ends where another takes it over.
+  assert.equal(after(still([{ t: 4, x: 1, y: 100 }], { delay: 1 }), 6)[1].t, 7);
+  const f = film();
+  f.tracks.layers![0].hold = undefined;
+  assert.equal(run(f, driftOps(f, 'lay-01', 4)).tracks.layers![0].keyframes[1].t, 5);
+  assert.throws(() => driftOps(film(), 'lay-02', 6.5), /already moves/);
+  assert.throws(() => driftOps(film(), 'lay-01', 6), /not on screen/);
+  assert.throws(() => driftOps(still([{ t: 4 }, { t: 4.3 }]), 'lay-01', 4.1), /too short/);
+});
+
+test('titleStyleOps: the four sizes of a film, without moving the title nor its color', () => {
+  const t = run(film(), titleOps(film(), 'cap-01', true)), at = t.tracks.captions[0];
+  const sizes = (['opening', 'moment', 'brand', 'call'] as const).map((s) => {
+    const n = run(t, titleStyleOps(t, 'cap-01', s)), c = n.tracks.captions[0];
+    valid(n);
+    assert.deepEqual([c.x, c.y, c.color, styleOfTitle(n, c)], [at.x, at.y, at.color, s]);
+    return c.size!;
+  });
+  assert.ok(sizes[2] >= sizes[0] && sizes[0] > sizes[1] && sizes[1] > sizes[3], sizes.join());
+  assert.equal(styleOfTitle(t, at), null);
+  const said = { ...at, tracking: -0.04, drift: 0.012, motion: undefined, weight: undefined };
+  assert.equal(styleOfTitle(t, { ...said, size: 0.098 }), 'moment', 'what it does not say is the default');
+  const wide = { ...t, video: { ...t.video, width: 1920, height: 1080 } };
+  assert.deepEqual([styleOfTitle(wide, { ...said, size: 0.117 }), styleOfTitle(t, { ...said, size: 0.117 })], ['moment', null], 'a wide frame has its own sizes');
+  const brand = run(t, titleStyleOps(t, 'cap-01', 'brand')).tracks.captions[0];
+  assert.equal(brand.exit, 0, 'the brand stays to the end');
+  // Going in and out leaves time to read a short one.
+  const short = run(t, [{ op: 'update', id: 'cap-01', set: { end: 5 } }]);
+  valid(run(short, titleStyleOps(short, 'cap-01', 'opening')));
+  assert.equal(styleOfTitle(short, run(short, titleStyleOps(short, 'cap-01', 'opening')).tracks.captions[0]), 'opening');
+});
+
+test('moments: a frame for each title, when it is whole', () => {
+  const t = film();
+  t.tracks.captions = [{ id: 'b', start: 4, end: 7, text: 'Two', style: 'title', x: 0, y: 0, size: 0.1, enter: 1, exit: 0.5 }, { id: 'a', start: 0, end: 2, text: 'One', style: 'title', x: 0, y: 0, size: 0.1 }, { id: 'c', start: 1, end: 2, text: 'plain' }];
+  assert.deepEqual(moments(t), [{ id: 'a', text: 'One', t: 1 }, { id: 'b', text: 'Two', t: 5.766667 }]);
+});
+
+test('backdropOnly: the background of a scene without its pieces nor the texts', () => {
+  const t = backdropOnly(film(), 'sc-02');
+  valid(t);
+  assert.deepEqual([t.tracks.layers, t.tracks.captions, t.scenes], [[], [], film().scenes]);
+});
+
+test('lanes: pieces on screen at once go one under another, and a free lane is used again', () => {
+  assert.deepEqual(lanes([[0, 4], [1, 3], [2, 5], [4, 6], [3, 9]]), [0, 1, 2, 0, 1]);
+  assert.deepEqual(lanes([[5, 8], [0, 5]]), [0, 0], 'in any order; touching is not overlapping');
+  assert.deepEqual(lanes([]), []);
 });

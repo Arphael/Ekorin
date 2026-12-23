@@ -52,6 +52,9 @@ test('morph.swap is true or false', () => {
   const put = (swap: unknown) => validateLayers([layer({ id: 'a' }), layer({ id: 'b', morph: { from: 'a', start: 1, end: 2, swap } } as never)], stage).join('\n');
   assert.equal(put(true), '');
   assert.match(put('yes'), /b: morph.swap must be true or false/);
+  const align = (v: unknown) => validateLayers([layer({ id: 'a' }), layer({ id: 'b', morph: { from: 'a', start: 1, end: 2, align: v } } as never)], stage).join('\n');
+  assert.equal(align('bottom'), '');
+  assert.match(align('left'), /b: morph.align must be top or bottom/);
 });
 
 test('piece options: shadow, order, delay, crop, reveal and blur', () => {
@@ -60,6 +63,13 @@ test('piece options: shadow, order, delay, crop, reveal and blur', () => {
   assert.deepEqual(validateLayers([ok], scenes), []);
   const e = validateLayers([layer({ shadow: 'big', order: 'x', delay: 4, background: 'url(x)', radius: -1, crop: { top: 'x' }, revealFrom: 'middle', keyframes: [{ t: 1, blur: -1, reveal: 2 }, { t: 2 }] } as never)], scenes).join('\n');
   for (const m of ['shadow', 'order', 'delay', 'background', 'radius', 'crop', 'revealFrom', 'blur', 'reveal must']) assert.ok(e.includes(`lay-1: ${m}`), `${m}\n${e}`);
+});
+
+test('scroll is a number of app pixels, and hide names an element and its second', () => {
+  const put = (o: object) => validateLayers([layer(o as never)], scenes).join('\n');
+  assert.equal(put({ hide: [{ source: '#a', until: 2 }], keyframes: [{ t: 1, scroll: 0 }, { t: 2, scroll: 40 }] }), '');
+  assert.match(put({ keyframes: [{ t: 1, scroll: 'x' }] }), /lay-1: scroll/);
+  for (const hide of ['#a', [{ source: ' ', until: 2 }], [{ source: '#a' }], [{ source: '#a', until: 9 }], [null]]) assert.match(put({ hide }), /lay-1: hide/, JSON.stringify(hide));
 });
 
 test('hold, morph, width and fade belong to stage scenes and stay inside them', () => {

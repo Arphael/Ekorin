@@ -17,6 +17,7 @@ import { TEMPLATES, type Template } from '../../compose/scenes.ts';
 import { layerBlocker, shapeFile, type ShapeFile } from '../../compose/layers.ts';
 import { parseBrief } from '../../brief/brief.ts';
 import { runChecks } from '../../checks/run.ts';
+import { captureMoments } from '../../studio/moments.ts';
 
 export const STUDIO_DIST = resolve(import.meta.dirname, '..', '..', '..', 'studio', 'dist');
 const DEFAULT_PORT = 47817, TRIES = 20;
@@ -75,6 +76,7 @@ function tools(ws: string, url: () => string): StudioTools {
     },
     scene: (template, id) => writeScene(ws, template as Template, id),
     check: (tl) => runChecks({ url: url(), timeline: tl, routes: routeSteps(ws, tl), brief: briefChecks(ws), sceneTexts: freeTexts(ws, tl) }),
+    moments: (tl) => captureMoments({ url: url(), timeline: tl, styleDir: join(ws, 'style') }),
     convert: (id) => convertLayer(ws, id, url()),
     shapes(id, next) {
       const { l, path } = shapes(id);

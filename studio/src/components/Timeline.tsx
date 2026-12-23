@@ -6,6 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { buffer, peaks } from '../audio.ts';
 import type { Timeline as Tl } from '../../../src/compose/timeline.ts';
 import type { Op } from '../../../src/studio/core.ts';
+import { lanes } from '../../../src/studio/edit.ts';
 import { TRACKS, elements, fmtTime, moveOps, spanOf, type El, type Track } from '../model.ts';
 
 interface Props {
@@ -42,7 +43,7 @@ function Waveform({ src, from, to, width }: { src: string; from: number; to: num
   return <canvas ref={canvas} className="wave" width={Math.max(1, Math.round(width))} height={22} aria-hidden="true" />;
 }
 
-const LABEL_W = 96, MIN_PX = 20, MAX_PX = 600;
+const LABEL_W = 96, MIN_PX = 20, MAX_PX = 600, LANE = 25;
 type Drag = { id: string; key: Track['key']; part: 'move' | 'start' | 'end'; x0: number; dt: number };
 
 export function Timeline({ timeline, t, selected, marks, onSeek, onSelect, onEdit, onResizeScene }: Props) {
@@ -109,11 +110,12 @@ export function Timeline({ timeline, t, selected, marks, onSeek, onSelect, onEdi
         {TRACKS.map((track) => {
           const list = elements(timeline, track.key);
           if (!list.length && !track.editable) return null;
+          const lane = track.span ? lanes(list.map((el) => { const [a, b] = spanOf(track.key, el); return [a, Math.max(b, a + 6 / pps)]; })) : [];
           return (
-            <div key={track.key} className="track" style={{ width: width + LABEL_W, ['--track' as string]: track.color }}
+            <div key={track.key} className="track" style={{ width: width + LABEL_W, height: 30 + Math.max(0, ...lane) * LANE, ['--track' as string]: track.color }}
               onPointerDown={() => onSelect(null)}>
               <div className="track-label">{track.label}</div>
-              {list.map((el) => {
+              {list.map((el, n) => {
                 const d = drag?.id === el.id ? drag : null;
                 let [a, b] = spanOf(track.key, el);
                 if (d?.part === 'move') { a += d.dt; b += d.dt; }
@@ -126,7 +128,7 @@ export function Timeline({ timeline, t, selected, marks, onSeek, onSelect, onEdi
                     onPointerDown={(e) => startDrag(e, track.key, el, 'move')} />
                 );
                 return (
-                  <div key={el.id} className={`clip${sel}${track.key === 'scenes' ? ' scene-clip' : ''}`} style={{ left: LABEL_W + a * pps, width: Math.max(6, (b - a) * pps) }}
+                  <div key={el.id} className={`clip${sel}${track.key === 'scenes' ? ' scene-clip' : ''}`} style={{ left: LABEL_W + a * pps, width: Math.max(6, (b - a) * pps), top: 4 + lane[n] * LANE }}
                     title={`${el.id} · ${a.toFixed(2)}–${b.toFixed(2)} s`} onPointerDown={(e) => startDrag(e, track.key, el, 'move')}>
                     {TRIMMED.has(track.key) && <span className="handle start" onPointerDown={(e) => startDrag(e, track.key, el, 'start')} />}
                     {track.key === 'audio' && <Waveform src={el.src as string} from={el.in as number} to={el.out as number} width={(b - a) * pps} />}

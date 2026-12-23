@@ -388,8 +388,10 @@ function drawTitle(el, c, t) {
   const blur = motion === 'blur' ? 0.2 * (1 - into + out) * size : 0;
   Object.assign(el.style, {
     left: `${c.x * W}px`, top: `${c.y * H}px`, fontSize: `${size}px`, textAlign: align, fontWeight: String(c.weight ?? 600),
+    letterSpacing: c.tracking === undefined ? '' : `${c.tracking}em`,
     color: c.color ?? '', opacity: String(into * (1 - out)), filter: blur ? `blur(${blur}px)` : '',
-    transform: `translate(${align === 'center' ? '-50%' : align === 'right' ? '-100%' : '0'}, ${dy}px)`,
+    transform: `translate(${align === 'center' ? '-50%' : align === 'right' ? '-100%' : '0'}, ${dy}px)${c.drift ? ` scale(${1 + c.drift * ((t - c.start) / (c.end - c.start))})` : ''}`,
+    transformOrigin: `${align} center`,
   });
 }
 
@@ -606,6 +608,47 @@ function inspect({ selectors = [], captions = [], layers = [] }) {
   ];
 }
 
+// What a viewer sees of each piece of a stage scene right now, also in the middle of a morph (src/checks/finish.ts).
+function look() {
+  const d = doc(), k = lastBox.w / d.documentElement.getBoundingClientRect().width;
+  const toFrame = (r) => ({ x: lastBox.x + r.left * k, y: lastBox.y + r.top * k, w: r.width * k, h: r.height * k });
+  const styleOf = (el) => d.defaultView.getComputedStyle(el);
+  const pieces = [...(d.getElementById('ek-layers')?.children ?? [])].map((box) => {
+    const r = box.getBoundingClientRect(), own = { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+    const [from, reveal] = (box.dataset.ekReveal ?? 'left 1').split(' ');
+    if (from === 'left') own.right = own.left + r.width * reveal;
+    if (from === 'right') own.left = own.right - r.width * reveal;
+    if (from === 'top') own.bottom = own.top + r.height * reveal;
+    if (from === 'bottom') own.top = own.bottom - r.height * reveal;
+    const sides = [...box.querySelectorAll('[data-ek-side]')], texts = [];
+    for (const el of box.querySelectorAll('*')) {
+      const field = el.localName === 'input' && !NO_TEXT.has(el.type);
+      const text = field ? (el.value || el.placeholder).trim() : [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim();
+      if (!text) continue;
+      let opacity = 1;
+      const clip = { ...own };
+      for (let e = el; e && e !== d.documentElement; e = e.parentElement) {
+        const cs = styleOf(e);
+        opacity *= Number(cs.opacity);
+        if (e !== el && e !== box && cs.overflow !== 'visible' && box.contains(e)) {
+          const c = e.getBoundingClientRect();
+          Object.assign(clip, { left: Math.max(clip.left, c.left), top: Math.max(clip.top, c.top), right: Math.min(clip.right, c.right), bottom: Math.min(clip.bottom, c.bottom) });
+        }
+        if (e === box) break;
+      }
+      if (opacity < 0.02) continue;
+      const lines = field ? [el.getBoundingClientRect()] : inkLines(el);
+      const all = lines.reduce((n, l) => n + l.width * l.height, 0);
+      const seen = lines.reduce((n, l) => n + Math.max(0, Math.min(clip.right, l.left + l.width) - Math.max(clip.left, l.left)) * Math.max(0, Math.min(clip.bottom, l.top + l.height) - Math.max(clip.top, l.top)), 0);
+      if (all && seen) texts.push({ text: text.slice(0, 60), opacity, shown: seen / all, lines: lines.map(toFrame), side: Math.max(0, sides.findIndex((s) => s.contains(el))) });
+    }
+    return { id: box.dataset.ekLayer ?? box.dataset.ekMorph, morph: !!box.dataset.ekMorph, opacity: Number(styleOf(box).opacity), blur: Number(box.dataset.ekBlur ?? 0), scroll: Number(box.dataset.ekScroll ?? 0),
+      box: toFrame({ ...own, width: own.right - own.left, height: own.bottom - own.top }), texts };
+  });
+  const titles = [...captionsEl.querySelectorAll('.caption')].map((e) => ({ id: e.dataset.caption, opacity: Number(getComputedStyle(e).opacity) }));
+  return { scene: state?.scene.stage ? state.scene.id : null, pieces, titles };
+}
+
 // Text made transparent (layout unchanged) so a capture shows only what is behind it: without the layers
 // above it, which would be read as its background.
 const HIDE = '[data-ek-hide], [data-ek-hide] *, [data-ek-hide]::placeholder, [data-ek-hide] *::placeholder { color: transparent !important; -webkit-text-fill-color: transparent !important; fill: transparent !important; text-decoration-color: transparent !important; text-shadow: none !important; }';
@@ -641,7 +684,7 @@ async function samplePixels(b64) {
 // A new timeline from Studio's editor, without reloading the page (the video size needs a reload).
 // Scenes or actions that change make the next seek replay the scene; everything else is a function of t.
 async function update(next) {
-  const held = (x) => (x.tracks.layers ?? []).filter((l) => l.hold !== undefined).map((l) => [l.id, l.scene, l.source, l.mode, l.hold, l.width]);
+  const held = (x) => (x.tracks.layers ?? []).filter((l) => l.hold !== undefined).map((l) => [l.id, l.scene, l.source, l.mode, l.hold, l.width, l.hide]);
   const replay = JSON.stringify([tl.scenes, tl.tracks.actions, held(tl)]) !== JSON.stringify([next.scenes, next.tracks.actions, held(next)]);
   leaving = null;
   for (const k of Object.keys(tl)) delete tl[k];
@@ -651,7 +694,7 @@ async function update(next) {
   await loadFonts();
   camKf = [...tl.tracks.camera].sort((a, b) => a.t - b.t);
   curKf = [...tl.tracks.cursor].sort((a, b) => a.t - b.t);
-  captionsEl.dataset.ids = '';
+  delete captionsEl.dataset.ids; // drawn again, also when none is left
   if (replay) state = null;
 }
 
@@ -680,7 +723,7 @@ const init = serialSeek(0).then(() => document.fonts.ready);
 window.__ekc = {
   init, seek: serialSeek, duration: tl.video.duration, fps: tl.video.fps,
   failures: () => window.__ekorinSim?.failures ?? [],
-  inspect, textHidden, samplePixels,
+  inspect, look, textHidden, samplePixels,
   update: (next) => (queue = queue.then(() => update(next))),
   pick,
   safeZone: (on) => { const z = document.getElementById('safe-zone'); if (z) z.hidden = !on; },

@@ -49,6 +49,8 @@ export const fragment = (route: string) => call<{ fragment: Timeline }>('fragmen
 export const newScene = (template: string, id: string) => call<object>('scene', { template, id });
 export interface CheckRun { ok: boolean; safeArea: string; keyframes: { t: number; reason: string; checks: { check: string; target: string; measured: number | string; threshold: number | string; result: 'pass' | 'fail' | 'warn' | 'intended' }[] }[] }
 export const check = (timeline: Timeline) => call<CheckRun>('check', { timeline });
+export interface Moment { id: string; text: string; t: number; image: string; approved: string | null }
+export const moments = (timeline: Timeline) => call<{ moments: Moment[] }>('moments', { timeline }).then((r) => r.moments);
 export const convert = (id: string) => call<{ message: string }>('convert', { id }).then((r) => r.message);
 export type Shape = { type: string; text?: string; fill?: string; [k: string]: unknown };
 export interface Shapes { file: { shapes: Shape[]; original: Shape[]; ssim: number; unsupported: string[] }; blocker: string | null }

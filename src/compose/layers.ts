@@ -5,8 +5,8 @@
 import { cssValue, type Ease } from './timeline.ts';
 import { EASE, EASES } from './runtime/motion.js';
 
-/** blur: stage pixels; reveal: 0 (hidden) to 1 (whole), from the side `revealFrom`. */
-export interface LayerKeyframe { t: number; x?: number; y?: number; scale?: number; opacity?: number; blur?: number; reveal?: number; ease?: Ease }
+/** blur: stage pixels; reveal: 0 (hidden) to 1 (whole), from the side `revealFrom`; scroll: app pixels its content has moved up inside its frame. */
+export interface LayerKeyframe { t: number; x?: number; y?: number; scale?: number; opacity?: number; blur?: number; reveal?: number; scroll?: number; ease?: Ease }
 export interface Layer {
   id: string; scene: string; source: string; mode: 'live' | 'shape'; keyframes: LayerKeyframe[];
   /** A workspace file backing a content change, as for important captions. */
@@ -26,12 +26,14 @@ export interface Layer {
   /** App pixels: corners (the element's own by default) and what is cut from each side (below 0, room added around the piece). */
   radius?: number;
   crop?: { top?: number; right?: number; bottom?: number; left?: number };
+  /** Elements inside the piece (CSS selectors) that do not show before a second, while another piece brings them in. */
+  hide?: { source: string; until: number }[];
   // Stage scenes only:
   /** From this second on, the piece keeps the state the app had then, even if the app moves on. */
   hold?: number;
-  /** This layer comes out of another one of its scene, which is not drawn after `start`. swap: the old content leaves
-   *  before the new one comes in, for pieces with different texts. */
-  morph?: { from: string; start: number; end: number; ease?: Exclude<Ease, 'smooth'>; swap?: boolean };
+  /** This layer comes out of another one of its scene, which is not drawn after `start`. swap: the new content
+   *  replaces the old one at once, halfway, for pieces with different texts. align: the side where both contents meet (top by default). */
+  morph?: { from: string; start: number; end: number; ease?: Exclude<Ease, 'smooth'>; swap?: boolean; align?: 'top' | 'bottom' };
   /** App pixels: lays the element out at this width (for the piece only). */
   width?: number;
   /** Share of its height (0-1) that fades out at the bottom. */
@@ -71,17 +73,19 @@ export function validateLayers(layers: Layer[], scenes: { id: string; kind: stri
     if (l.background !== undefined && !cssValue(l.background)) err('background: a CSS color or gradient (no url)');
     if (l.radius !== undefined && (!num(l.radius) || l.radius < 0)) err('radius must be at least 0');
     if (l.crop !== undefined && !Object.entries(l.crop).every(([k, v]) => SIDES.includes(k) && num(v))) err(`crop: pixels cut from ${SIDES.join(', ')}`);
+    if (l.hide !== undefined && !(Array.isArray(l.hide) && l.hide.every((h) => typeof h?.source === 'string' && h.source.trim() && num(h.until) && (!scene || (h.until > scene.start && h.until <= scene.end))))) err('hide: a list of { source: a CSS selector, until: a second of its scene }');
     for (const k of ['hold', 'morph', 'width', 'fade'] as const) if (l[k] !== undefined && scene && !scene.stage) err(`${k} needs a scene with a stage`);
     if (l.hold !== undefined && scene && (!num(l.hold) || l.hold < scene.start || l.hold >= scene.end)) err('hold must be a second of its scene');
     if (l.width !== undefined && (!num(l.width) || l.width <= 0)) err('width must be above 0');
     if (l.fade !== undefined && (!num(l.fade) || l.fade < 0 || l.fade > 1)) err('fade must be between 0 and 1');
     if (l.morph !== undefined) {
-      const { from, start, end, ease, swap } = l.morph, source = layers.find((x) => x.id === from && x !== l && x.scene === l.scene);
+      const { from, start, end, ease, swap, align } = l.morph, source = layers.find((x) => x.id === from && x !== l && x.scene === l.scene);
       if (!source) err('morph.from: another layer of the same scene');
       if (!num(start) || !num(end) || start >= end || (scene && (start < scene.start || end > scene.end))) err('morph.start and morph.end must be in order and inside the scene');
       else if (source?.morph && start < source.morph.end) err(`morph.start must wait for ${from} to finish its own morph`);
       if (ease !== undefined && !(ease in EASE)) err(`morph.ease must be one of ${Object.keys(EASE).join(', ')}`);
       if (swap !== undefined && typeof swap !== 'boolean') err('morph.swap must be true or false');
+      if (align !== undefined && align !== 'top' && align !== 'bottom') err('morph.align must be top or bottom');
       const first = layers.find((x) => x.morph?.from === from);
       if (first && first !== l) err(`${from} already turns into ${first.id}`);
     }
@@ -97,6 +101,7 @@ export function validateLayers(layers: Layer[], scenes: { id: string; kind: stri
       if (k.opacity !== undefined && (!num(k.opacity) || k.opacity < 0 || k.opacity > 1)) err('opacity must be between 0 and 1');
       if (k.blur !== undefined && (!num(k.blur) || k.blur < 0)) err('blur must be at least 0');
       if (k.reveal !== undefined && (!num(k.reveal) || k.reveal < 0 || k.reveal > 1)) err('reveal must be between 0 and 1');
+      if (k.scroll !== undefined && !num(k.scroll)) err('scroll must be a number of app pixels');
       if (k.ease !== undefined && !EASES.includes(k.ease)) err(`ease must be one of ${EASES.join(', ')}`);
     }
     if (l.overlap !== undefined && (typeof l.overlap !== 'string' || !l.overlap.trim())) err('overlap: a note saying why the layer covers content on purpose');

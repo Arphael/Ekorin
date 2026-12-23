@@ -18,12 +18,13 @@ after(() => rmSync(ws, { recursive: true, force: true }));
 
 const APP = `<!doctype html><html><head><style>
   body { margin: 0; font: 16px sans-serif; } * { box-sizing: border-box; }
+  #week { width: 100px; } #week p { margin: 0; height: 40px; line-height: 40px; background: #fff; }
   .card { width: 100px; height: 60px; background: #00ff00; border-radius: 8px; }
   #total { width: 60px; height: 60px; background: #0000ff; border-radius: 0; }
   #note { width: 200px; background: #fff; }
 </style></head><body><div id="root"></div>
 <script>const root = document.getElementById('root'); let n = 1;
-const draw = () => { root.innerHTML = '<button id="add">Add</button><button id="buy">Buy</button><div class="card" id="card">Items ' + n + '</div><div id="note">one two three four five six</div>'; bind(); };
+const draw = () => { root.innerHTML = '<button id="add">Add</button><button id="buy">Buy</button><div class="card" id="card">Items ' + n + '</div><div id="note">one two three four five six</div><div id="week"><p id="mon">Mon</p><p id="tue" style="background:#00f">Tue</p><p id="wed" style="background:#0f0">Wed</p></div>'; bind(); };
 const bind = () => { document.getElementById('add').onclick = () => { n++; draw(); };
   document.getElementById('buy').onclick = () => { root.innerHTML = '<div id="total">Paid</div>'; }; };
 draw();</script></body></html>`;
@@ -65,6 +66,90 @@ async function pixel(page: Page, x: number, y: number): Promise<number[]> {
   const b64 = (await page.screenshot({ clip: { x, y, width: 1, height: 1 } })).toString('base64');
   return (await ekc<number[][]>(page, `samplePixels("${b64}")`))[0];
 }
+
+async function open(t: { after(f: () => Promise<void>): void }) {
+  const dev = createServer((_q, r) => r.writeHead(200, { 'content-type': 'text/html' }).end(APP));
+  await new Promise<void>((r) => dev.listen(0, '127.0.0.1', () => r()));
+  const server = await startCompositionServer({ workspace: ws, devUrl: `http://127.0.0.1:${(dev.address() as { port: number }).port}` });
+  const browser = await chromium.launch();
+  t.after(async () => { await browser.close(); await server.close(); dev.closeAllConnections(); dev.close(); });
+  const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
+  await page.goto(`${server.url}/__ekorin/composition/index.html`);
+  await page.waitForFunction(() => (window as any).__ekc);
+  const film = (layers: object[], captions: object[] = []) => {
+    const tl = { ...timeline, tracks: { ...timeline.tracks, layers, captions } };
+    assert.deepEqual(compositionErrors(ws, tl as never, { 'route-a': steps } as never), []);
+    return page.evaluate((x) => (window as any).__ekc.update(x), tl);
+  };
+  return { page, film, app: page.frameLocator('#projection'), seek: (x: number) => ekc(page, `seek(${x})`) };
+}
+const piece = (o: object) => ({ scene: 'sc-01', mode: 'live', ...o });
+
+test('a slow drift advances by a quarter of a pixel at most, for pieces and titles', { timeout: 60_000 }, async (t) => {
+  const { page, film, seek } = await open(t);
+  await film([piece({ id: 'card', source: '#card', keyframes: [{ t: 0, x: 200, y: 180 }, { t: 4, x: 200, y: 186, ease: 'linear' }] })],
+    [{ id: 'ttl', start: 0, end: 4, text: 'HHHH', style: 'title', x: 0.6, y: 0.4, size: 0.2, color: '#ffffff', drift: 0.03 }]);
+  const shot = async (clip: object) => (await page.screenshot({ clip } as never)).toString('base64');
+  const cards = new Set<string>(), titles = new Set<string>(), edge: number[] = [];
+  for (let i = 0; i < 12; i++) {
+    await seek(1 + i / 25);
+    cards.add(await shot({ x: 140, y: 110, width: 40, height: 30 }));
+    titles.add(await shot({ x: 380, y: 130, width: 250, height: 90 }));
+    edge.push((await pixel(page, 180, 121))[1] + (await pixel(page, 180, 122))[1]);
+  }
+  // The browser draws edges in quarters of a pixel: 64 of 255.
+  assert.ok(cards.size >= 4, `the piece: ${edge}`);
+  assert.ok(edge.every((v, i) => !i || (v <= edge[i - 1] && edge[i - 1] - v <= 64)), `its edge fades little by little: ${edge}`);
+  assert.ok(titles.size >= 4, `the title: ${titles.size} different frames of 12`);
+});
+
+test('scroll moves the content inside a still frame; hide keeps an element out until its time', { timeout: 60_000 }, async (t) => {
+  const { page, film, seek } = await open(t);
+  await film([piece({ id: 'week', source: '#week', hold: 0.5, crop: { bottom: 80 }, hide: [{ source: '#wed', until: 3 }],
+    keyframes: [{ t: 0, x: 320, y: 180 }, { t: 1, x: 320, y: 180, scroll: 0 }, { t: 2, x: 320, y: 180, scroll: 80, ease: 'linear' }] })]);
+  const texts = async () => (await ekc<{ text: string }[]>(page, 'inspect({ layers: ["week"] })')).map((x) => x.text);
+  await seek(0.5);
+  const still = await ekc(page, 'layerBox("week")');
+  assert.deepEqual(await texts(), ['Mon']);
+  await seek(1.5);
+  assert.deepEqual(await ekc(page, 'layerBox("week")'), still);
+  assert.deepEqual(await texts(), ['Tue']);
+  assert.deepEqual(await pixel(page, 400, 180), [0, 0, 255]);
+  await seek(2.5);
+  assert.deepEqual(await texts(), [], 'Wed is there, but hidden');
+  assert.deepEqual(await pixel(page, 400, 180), [0, 0, 0]);
+  await seek(3.5);
+  assert.deepEqual([await texts(), await pixel(page, 400, 180)], [['Wed'], [0, 255, 0]]);
+  await seek(2.5);
+  assert.deepEqual(await texts(), [], 'and hidden again when seeking back');
+});
+
+test('a morph aligned at the bottom grows upwards: what both pieces share stays put', { timeout: 60_000 }, async (t) => {
+  const { film, app, seek } = await open(t);
+  await film([piece({ id: 'short', source: '#week', hold: 0.5, crop: { top: 80 }, keyframes: [{ t: 0, x: 320, y: 180 }] }),
+    piece({ id: 'tall', source: '#week', hold: 0.5, morph: { from: 'short', start: 2, end: 3, ease: 'linear', align: 'bottom' }, keyframes: [{ t: 0, x: 320, y: 180 }] })]);
+  await seek(2.5);
+  const at = await app.locator('[data-ek-morph] p', { hasText: 'Wed' }).evaluateAll((l) => l.map((e) => Math.round(e.getBoundingClientRect().bottom)));
+  const box = await app.locator('[data-ek-morph]').evaluate((e) => Math.round(e.getBoundingClientRect().bottom));
+  assert.deepEqual(at, [box, box]);
+});
+
+// What is seen of each side of a morph: the new one takes the opacity of the cover it comes in with.
+const sideOpacity = (l: Element[]) => l.map((e) => { let o = 1; for (let x = e as HTMLElement; !x.dataset.ekMorph; x = x.parentElement!) o *= Number(x.style.opacity || 1); return o; });
+
+test('a morph with swap changes its text at once: never none, and two for a moment too short to read', { timeout: 60_000 }, async (t) => {
+  const { film, app, seek } = await open(t);
+  await film([piece({ id: 'card', source: '#card', hold: 1.2, keyframes: [{ t: 0, x: 200, y: 180 }] }),
+    piece({ id: 'total', source: '#total', morph: { from: 'card', start: 2, end: 3, ease: 'linear', swap: true }, keyframes: [{ t: 0, x: 440, y: 180 }] })]);
+  let both = 0;
+  for (let i = 1; i < 50; i++) {
+    await seek(2 + i / 50);
+    const [a, b] = await app.locator('[data-ek-morph] [data-ek-side]').evaluateAll(sideOpacity);
+    assert.equal(Math.max(a, b), 1, `${i}: ${a} and ${b}`);
+    if (Math.min(a, b) > 0.05) both++;
+  }
+  assert.ok(both <= 3, `two texts in ${both} of 50 moments`);
+});
 
 test('hold, morph and transition: the same frames forward, backward and with any number of workers', { timeout: 180_000 }, async (t) => {
   assert.deepEqual(compositionErrors(ws, timeline as never, { 'route-a': steps } as never), []);
@@ -123,11 +208,11 @@ test('hold, morph and transition: the same frames forward, backward and with any
     const settled = await pixel(page, 440, 280), shadow = await pixel(page, 440, 330);
     assert.ok(settled[2] > 5 && settled[2] < 200, `faded: ${settled}`);
     for (const [a, b] of [[before, settled], [beside, shadow]]) assert.ok(a.every((v, i) => Math.abs(v - b[i]) <= 6), `no jump when the morph ends: ${a} -> ${b}`);
-    // swap: one content leaves before the other comes in, so two texts are never read at once.
+    // swap: one content replaces the other at once, so two texts are never read together.
     await change({ morph: { from: 'card', start: 2, end: 3, ease: 'linear', swap: true } });
-    const seen = async (x: number) => { await seek(x); return app.locator('[data-ek-morph] [data-ek-side]').evaluateAll((l) => l.map((e) => Number((e as HTMLElement).style.opacity))); };
+    const seen = async (x: number) => { await seek(x); return app.locator('[data-ek-morph] [data-ek-side]').evaluateAll(sideOpacity); };
     assert.ok((await seen(2.1))[0] > 0.8 && (await seen(2.1))[1] === 0);
-    for (const x of [2.3, 2.4, 2.45, 2.5]) { const [a, b] = await seen(x); assert.ok(Math.min(a, b) < 0.05, `${x} s: ${a} and ${b}`); }
+    for (const x of [2.3, 2.4, 2.45, 2.55, 2.6]) { const [a, b] = await seen(x); assert.ok(Math.min(a, b) < 0.05, `${x} s: ${a} and ${b}`); }
     assert.deepEqual(await seen(2.95), [0, 1]);
     await change({});
 

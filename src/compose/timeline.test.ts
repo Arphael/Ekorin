@@ -121,6 +121,9 @@ test('titles: position, size, entrance and exit are validated, and only titles h
   assert.match(put({ size: 0 }), /ttl-1: size/);
   assert.match(put({ align: 'middle' }), /ttl-1: align/);
   assert.match(put({ motion: 'bounce' }), /ttl-1: motion/);
+  assert.equal(put({ tracking: -0.02, drift: 0.02 }), '');
+  assert.match(put({ tracking: 2 }), /ttl-1: tracking/);
+  assert.match(put({ drift: 0.5 }), /ttl-1: drift/);
   assert.match(put({ enter: 2, exit: 2 }), /ttl-1: enter and exit/);
   assert.match(put({ color: 'red;x' }), /ttl-1: color/);
   assert.match(put({ style: 'top' }), /ttl-1: .*only for style title/);

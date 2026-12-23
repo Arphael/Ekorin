@@ -6,13 +6,22 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import type { Timeline as Tl } from '../../src/compose/timeline.ts';
 import { applyAll, History, locate, serialize, type Conflict, type Op } from '../../src/studio/core.ts';
-import { addTitle, appView, blocks, duplicateScene, insertBlock, liftLayer, lookOps, moveScene, poseOps, resizeScene, titleOps, transitionOps } from '../../src/studio/edit.ts';
+import { finishTiming } from '../../src/checks/finish.ts';
+import { addTitle, appView, backdropOnly, blocks, driftOps, duplicateScene, insertBlock, liftLayer, lookOps, morphInto, moveScene, poseOps, resizeScene, titleOps, titleStyleOps, transitionOps } from '../../src/studio/edit.ts';
 import * as api from './api.ts';
 import * as audio from './audio.ts';
 import { Viewer, type ViewerApi, type ViewerMode } from './components/Viewer.tsx';
 import { Timeline, type Mark } from './components/Timeline.tsx';
-import { Inspector } from './components/Inspector.tsx';
+import { Inspector, type Choosing } from './components/Inspector.tsx';
+import { Moments } from './components/Moments.tsx';
 import { fmtTime, nextId, resolve, type Choice } from './model.ts';
+
+/** The checked moments as marks of the ruler. */
+const marksOf = (list: { t: number; reason: string; checks: api.CheckRun['keyframes'][number]['checks'] }[]): Mark[] => list.map((k) => {
+  const bad = k.checks.filter((c) => c.result === 'fail'), warn = k.checks.filter((c) => c.result === 'warn');
+  const lines = [...bad, ...warn].map((c) => `${c.result} ${c.check} ${c.target}: ${c.measured} (needs ${c.threshold})`);
+  return { t: k.t, result: bad.length ? 'fail' : warn.length ? 'warn' : 'ok', label: [`${k.t.toFixed(2)} s · ${k.reason}`, ...lines].join('\n') };
+});
 
 type Notice = { kind: 'info' | 'warn' | 'error'; text: string } | null;
 
@@ -33,7 +42,9 @@ export function App() {
   const [camDraft, setCamDraft] = useState<{ x: number; y: number; zoom: number } | null>(null);
   const [conflict, setConflict] = useState<{ conflicts: Conflict[]; disk: Tl; choices: Record<string, Choice> } | null>(null);
   const [library, setLibrary] = useState<api.Library | null>(null);
-  const [lifting, setLifting] = useState(false);
+  const [choosing, setChoosing] = useState<Choosing | null>(null); // an element of the app: to lift it, to turn the selected piece into it, or to hide it there
+  const [backdrop, setBackdrop] = useState(false);
+  const [moments, setMoments] = useState<{ list: api.Moment[]; of: Tl } | null>(null);
   const [checks, setChecks] = useState<{ of: string; marks: Mark[]; summary: string } | null>(null);
   const [checking, setChecking] = useState(false);
   const [busy, setBusy] = useState<string | null>(null); // a long tool run (conversion)
@@ -65,6 +76,7 @@ export function App() {
     try { while (wanted.current !== null) { const x = wanted.current; wanted.current = null; await viewer.current?.seek(x); } } finally { seekBusy.current = false; }
   }, []);
 
+  const view = useRef((x: Tl) => x); // what the preview shows of the timeline ("Background only")
   const refresh = useCallback(async (next: Tl, prev: Tl | null) => {
     bump();
     if (!viewerReady.current) return;
@@ -73,7 +85,7 @@ export function App() {
     if (prev && (frame(prev.video) !== frame(next.video) || serialize(prev.projection) !== serialize(next.projection))) {
       viewerReady.current = false; viewer.current?.reload(); return;
     }
-    await viewer.current?.update(next);
+    await viewer.current?.update(view.current(next));
     await viewer.current?.seek(tRef.current);
   }, []);
   const tRef = useRef(0);
@@ -217,17 +229,20 @@ export function App() {
     setChecking(true);
     try {
       const run = await api.check(h.timeline);
-      const marks: Mark[] = run.keyframes.map((k) => {
-        const bad = k.checks.filter((c) => c.result === 'fail'), warn = k.checks.filter((c) => c.result === 'warn');
-        const lines = [...bad, ...warn].map((c) => `${c.result} ${c.check} ${c.target}: ${c.measured} (needs ${c.threshold})`);
-        return { t: k.t, result: bad.length ? 'fail' : warn.length ? 'warn' : 'ok', label: [`${k.t.toFixed(2)} s · ${k.reason}`, ...lines].join('\n') };
-      });
+      const marks = marksOf(run.keyframes);
       const fails = marks.filter((m) => m.result === 'fail').length, warns = marks.filter((m) => m.result === 'warn').length;
       const summary = fails ? `${fails} keyframe(s) fail the checks` : warns ? `Checks pass, ${warns} warning(s)` : 'All checks pass';
       setChecks({ of, marks, summary });
       setNotice({ kind: fails ? 'error' : warns ? 'warn' : 'info', text: `${summary} (${marks.length} keyframes). The marks on the ruler show where.` });
     } catch (e) { setNotice({ kind: 'error', text: `Checks: ${(e as Error).message}` }); }
     finally { setChecking(false); }
+  }, []);
+  const closeMoments = useCallback(() => setMoments(null), []);
+  const showMoments = useCallback(async () => {
+    const of = history.current?.timeline; if (!of) return;
+    setBusy('Capturing the moments…');
+    try { setMoments({ list: await api.moments(of), of }); } catch (e) { setNotice({ kind: 'error', text: `Moments: ${(e as Error).message}` }); }
+    finally { setBusy(null); }
   }, []);
   const convertLayer = useCallback(async (id: string) => {
     setBusy(`Converting ${id} to shapes…`);
@@ -258,7 +273,7 @@ export function App() {
       else if ((e.key === 'Delete' || e.key === 'Backspace') && selected) {
         const at = locate(history.current.timeline, selected);
         if (at && ['captions', 'camera', 'cursor', 'audio', 'layers'].includes(at.collection)) remove(selected);
-      } else if (e.key === 'Escape') { setSelected(null); setPicking(false); setLifting(false); }
+      } else if (e.key === 'Escape') { setSelected(null); setPicking(false); setChoosing(null); }
     };
     addEventListener('keydown', onKey);
     return () => removeEventListener('keydown', onKey);
@@ -280,7 +295,7 @@ export function App() {
     try { while (d.next) { const x = d.next; d.next = null; await viewer.current?.update(x); await viewer.current?.seek(tRef.current); } } finally { d.busy = false; }
   }, []);
   // Lifting from a stage scene, whose app is hidden: the preview shows the app until an element is chosen.
-  const liftScene = lifting ? tl?.scenes.find((s) => t >= s.start && t < s.end) : undefined;
+  const liftScene = choosing ? tl?.scenes.find((s) => t >= s.start && t < s.end) : undefined;
   const bare = liftScene?.kind === 'product' && liftScene.stage ? liftScene.id : null;
   useEffect(() => {
     if (!bare) return;
@@ -288,23 +303,31 @@ export function App() {
     return () => { showDraft(history.current!.timeline); };
   }, [bare, showDraft]);
 
+  const bgScene = backdrop ? selected : null;
+  useEffect(() => {
+    view.current = bgScene ? (x) => backdropOnly(x, bgScene) : (x) => x;
+    if (viewerReady.current && history.current) showDraft(view.current(history.current.timeline));
+  }, [bgScene, showDraft]);
+  // What the timeline alone tells of the finish (calm, stillness, message, brand) is marked on every edit.
+  const live = useMemo(() => { try { return tl ? marksOf(finishTiming(tl)) : []; } catch { return []; } }, [tl]); // a timeline with errors has no marks
+
   // ---------- viewer mode for the selection ----------
   const sel = tl && selected ? locate(tl, selected) : null;
   const mode: ViewerMode = useMemo(() => {
-    if (lifting) return { kind: 'pick', label: 'Click the element to lift to a layer' };
+    if (choosing) return { kind: 'pick', label: { layer: 'Click the element to lift to a layer', morph: 'Click the element the piece turns into', hide: 'Click the element to hide inside the piece' }[choosing] };
     if (picking && sel?.collection === 'cursor') return { kind: 'pick', label: 'Click the element the cursor should point at' };
     if (sel?.collection === 'camera') { const k = sel.element as unknown as { x: number; y: number; zoom: number }; return { kind: 'camera', ...(camDraft ?? { x: k.x, y: k.y, zoom: k.zoom }) }; }
     if (sel?.collection === 'layers' || (sel?.collection === 'captions' && (sel.element as unknown as { style?: string }).style === 'title')) return { kind: 'box', id: sel.element.id, of: sel.collection, label: 'Drag to move, drag the corner to scale' };
     return { kind: 'none' };
-  }, [picking, lifting, sel, camDraft]);
-  useEffect(() => { setPicking(false); setCamDraft(null); }, [selected]);
+  }, [picking, choosing, sel, camDraft]);
+  useEffect(() => { setPicking(false); setCamDraft(null); setBackdrop(false); setChoosing((c) => (c === 'layer' ? c : null)); }, [selected]);
   // Selecting a point moves the playhead to it, so the preview shows what is being edited.
   useEffect(() => { if (sel && 't' in sel.element) seek(sel.element.t as number); }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (fatal) return <div className="fatal"><h1>Ekorin Studio</h1><p>{fatal}</p></div>;
   if (!ready || !tl) return <div className="fatal"><p>Loading the composition…</p></div>;
 
-  const marks = checks && checks.of === serialize(tl) ? checks.marks : []; // marks of an older timeline are hidden
+  const marks = checks && checks.of === serialize(tl) ? checks.marks : live; // those of an older timeline are hidden
   const status = busy ?? (saving ? 'Saving…' : checking ? 'Checking…' : errors.length ? `${errors.length} problem(s)` : dirty ? 'Unsaved changes' : 'Saved');
 
   return (
@@ -323,9 +346,10 @@ export function App() {
             {library?.audio.map((a) => <option key={a.src} value={a.src}>{a.src.split('/').at(-1)}{a.licensed ? '' : ' (no license row)'}</option>)}
             {library && !library.audio.length && <option disabled>No files in audio/</option>}
           </select>
-          <button className={`btn${lifting ? ' active' : ''}`} onClick={() => setLifting((l) => !l)} title="Click an element of the product in the preview to animate it as a layer">{lifting ? 'Click an element…' : 'Lift layer'}</button>
+          <button className={`btn${choosing === 'layer' ? ' active' : ''}`} onClick={() => setChoosing((c) => (c === 'layer' ? null : 'layer'))} title="Click an element of the product in the preview to animate it as a layer">{choosing === 'layer' ? 'Click an element…' : 'Lift layer'}</button>
           <span className="sep" />
           <button className="btn" onClick={runChecks} disabled={checking || errors.length > 0} title="Legibility checks of doc 02 §7 on this timeline (saved or not)">{checking ? 'Checking…' : 'Check'}</button>
+          <button className="btn" onClick={showMoments} disabled={!!busy || errors.length > 0} title="A frame of each title side by side, with the margins they share">Moments</button>
           <span className="sep" />
           <label className="toggle"><input type="checkbox" checked={safe} onChange={(e) => setSafe(e.target.checked)} /> Safe zone</label>
         </div>
@@ -365,7 +389,7 @@ export function App() {
 
       <main className="stage">
         <Viewer ref={viewer} size={tl.video} safe={safe} mode={mode}
-          onReady={() => { viewerReady.current = true; viewer.current?.update(history.current!.timeline).then(() => viewer.current?.seek(tRef.current)); }}
+          onReady={() => { viewerReady.current = true; viewer.current?.update(view.current(history.current!.timeline)).then(() => viewer.current?.seek(tRef.current)); }}
           onError={(m) => setNotice({ kind: 'error', text: m })}
           onCamera={(v, done) => {
             if (!selected) return;
@@ -383,7 +407,21 @@ export function App() {
             if (done) { draft.current.next = null; edit(ops); } else if (ops.length) showDraft(applyAll(h.timeline, ops).timeline);
           }}
           onPick={(selector) => {
-            if (lifting) { setLifting(false); const h = history.current!, id = nextId(h.timeline, 'layers'); tryEdit(() => liftLayer(h.timeline, selector, tRef.current)); if (locate(h.timeline, id)) setSelected(id); return; }
+            if (choosing && choosing !== 'layer') {
+              const h = history.current!, what = choosing;
+              setChoosing(null);
+              if (!selected) return;
+              if (what === 'morph') {
+                const id = nextId(h.timeline, 'layers');
+                tryEdit(() => morphInto(h.timeline, selected, selector, tRef.current));
+                if (locate(h.timeline, id)) setSelected(id);
+                return;
+              }
+              const l = h.timeline.tracks.layers!.find((x) => x.id === selected)!, end = h.timeline.scenes.find((s) => s.id === l.scene)!.end;
+              edit([{ op: 'update', id: selected, set: { hide: [...(l.hide ?? []), { source: selector, until: end }] } }]);
+              return;
+            }
+            if (choosing) { setChoosing(null); const h = history.current!, id = nextId(h.timeline, 'layers'); tryEdit(() => liftLayer(h.timeline, selector, tRef.current)); if (locate(h.timeline, id)) setSelected(id); return; }
             setPicking(false); if (selected) edit([{ op: 'update', id: selected, set: { target: selector } }]);
           }} />
         {notice && <div className={`notice ${notice.kind}`} role="status">{notice.text}<button onClick={() => setNotice(null)} aria-label="Dismiss">×</button></div>}
@@ -392,7 +430,9 @@ export function App() {
       <Inspector timeline={tl} selected={selected} t={t} picking={picking} dirty={dirty} onEdit={edit} onDelete={remove} onPick={setPicking}
         onConfirm={confirmAsk} onConvert={convertLayer} onSeek={(x) => { setPlaying(false); seek(x); }}
         onTitle={(id, on) => tryEdit(() => titleOps(tl, id, on, viewer.current?.safeBox() ?? undefined))} onLook={(id, look) => tryEdit(() => lookOps(tl, id, look))}
-        onSceneLength={(id, s) => tryEdit(() => resizeScene(tl, id, s))} onTransition={(id, s) => edit(transitionOps(id, s))} onShapes={() => { viewerReady.current = false; viewer.current?.reload(); }} />
+        onSceneLength={(id, s) => tryEdit(() => resizeScene(tl, id, s))} onTransition={(id, s) => edit(transitionOps(id, s))}
+        onTitleStyle={(id, s) => edit(titleStyleOps(tl, id, s))} onDrift={(id) => tryEdit(() => driftOps(tl, id, tRef.current))}
+        choosing={choosing} onChoose={setChoosing} backdrop={backdrop} onBackdrop={setBackdrop} onShapes={() => { viewerReady.current = false; viewer.current?.reload(); }} />
 
       <footer className="dock">
         <div className="transport">
@@ -403,6 +443,9 @@ export function App() {
         </div>
         <Timeline timeline={tl} t={t} selected={selected} marks={marks} onSeek={(x) => { setPlaying(false); seek(x); }} onSelect={setSelected} onEdit={edit} onResizeScene={(id, s) => tryEdit(() => resizeScene(tl, id, s))} />
       </footer>
+
+      {moments && <Moments list={moments.list} timeline={moments.of} safe={viewer.current?.safeArea() ?? null} onClose={closeMoments}
+        onOpen={(m) => { setMoments(null); setPlaying(false); setSelected(locate(tl, m.id) ? m.id : null); seek(m.t); }} />}
 
       {ask && (
         <div className="modal" role="dialog" aria-modal="true" aria-labelledby="ask-title">

@@ -8,7 +8,7 @@ import { rectOf, toSVG, vectorize, zoomOf } from './vectorize.js';
 
 const KEYS = ['x', 'y', 'scale', 'opacity'];
 const DEFAULT = { x: 0, y: 0, scale: 1, opacity: 1 };
-const EXTRA = { blur: 0, reveal: 1 }; // only in the pose of the layers that use them
+const EXTRA = { blur: 0, reveal: 1, scroll: 0 }; // only in the pose of the layers that use them
 const PAD = 40;
 const SHADOWS = {
   soft: [[0, 40, 90, 'rgba(62,48,28,.16)'], [0, 8, 24, 'rgba(62,48,28,.08)']],
@@ -46,7 +46,8 @@ export function pose(keyframes, t, rest = DEFAULT) {
 }
 
 // A deep clone whose every element carries its computed style, so it looks the same outside its parents.
-function styledClone(d, el) {
+// `hide` marks the elements that wait for their second (see showWaiting).
+function styledClone(d, el, hide = []) {
   const copy = el.cloneNode(true);
   const from = [el, ...el.querySelectorAll('*')], to = [copy, ...copy.querySelectorAll('*')];
   from.forEach((src, i) => {
@@ -55,6 +56,7 @@ function styledClone(d, el) {
     for (const p of cs) css += `${p}:${cs.getPropertyValue(p)};`;
     to[i].setAttribute('style', `${css}transition:none;animation:none;`);
     if ('value' in src && typeof src.value === 'string') to[i].value = src.value;
+    for (const h of hide) if (src.matches(h.source)) to[i].dataset.ekWait = String(Math.max(h.until, Number(to[i].dataset.ekWait ?? h.until)));
     to[i].removeAttribute('id');
     to[i].removeAttribute('data-testid'); // the app's selectors keep finding only the real element
   });
@@ -111,7 +113,7 @@ export function takePiece(d, layer, mode = layer.mode, shape = null, staged = fa
       svg.append(inert(d, toSVG(shape, PAD)));
       piece.node = svg;
     } else {
-      const copy = styledClone(d, el);
+      const copy = styledClone(d, el, layer.hide);
       copy.style.position = 'absolute'; copy.style.left = '0'; copy.style.top = '0'; copy.style.margin = '0';
       copy.style.visibility = 'visible';
       if (staged && el.matches(TOP)) copy.style.opacity = '1'; // hidden by hideApp, not by the app
@@ -138,17 +140,26 @@ function sizeOf(layer, piece) {
   return { width: Math.max(0, piece.width - c.left - c.right), height: Math.max(0, piece.height - c.top - c.bottom) };
 }
 
-// Puts a piece's content in `box` (already of its size), with its crop, corners and background.
-function fill(d, box, layer, piece) {
+// The elements of a piece that are not to be seen yet.
+function showWaiting(node, t) {
+  for (const el of node.querySelectorAll('[data-ek-wait]')) {
+    el.dataset.ekOwn ??= el.style.opacity;
+    el.style.opacity = t < Number(el.dataset.ekWait) ? '0' : el.dataset.ekOwn;
+  }
+}
+
+// Puts a piece's content in `box` (already of its size), with its crop, corners and background. scroll: app pixels its content has moved up.
+function fill(d, box, layer, piece, t, scroll = 0) {
+  if (layer.hide) showWaiting(piece.node, t);
   let inside = box;
-  if (layer.crop || layer.radius !== undefined || layer.background) {
+  if (layer.crop || layer.radius !== undefined || layer.background || scroll) {
     inside = d.createElement('div');
     inside.style.cssText = `position:absolute;inset:0;overflow:hidden;border-radius:${radiusOf(layer, piece)};`;
     if (layer.background) inside.style.background = layer.background;
     box.append(inside);
-    if (layer.crop) {
+    if (layer.crop || scroll) {
       const c = cropOf(layer), moved = d.createElement('div');
-      moved.style.cssText = `position:absolute;left:${-c.left}px;top:${-c.top}px;width:${piece.width}px;height:${piece.height}px;`;
+      moved.style.cssText = `position:absolute;left:${-c.left}px;top:${-c.top}px;width:${piece.width}px;height:${piece.height}px;${scroll ? `transform:translateY(${-scroll}px);` : ''}`;
       inside.append(moved);
       inside = moved;
       box.dataset.ekCrop = '';
@@ -176,9 +187,10 @@ export function ownTime(layers, layer) {
 }
 
 // One piece turning into another: a card whose box, corners, color, shadow and fade go from a's to b's. b's content
-// comes in over a's, aligned at the top, and a's leaves once covered, so a shared picture never washes out. a and b: { layer, piece, p, at }.
+// comes in over a's, aligned at the top, and a's leaves once covered, so a shared picture never washes out.
+// With swap it does so halfway in two or three frames: two texts are not read at once and the piece is never empty. a and b: { layer, piece, p, at }.
 function drawMorph(d, a, b, t, s) {
-  const { start, end, ease, swap } = b.layer.morph;
+  const { start, end, ease, swap, align } = b.layer.morph;
   const time = (t - start) / (end - start), q = (EASE[ease] ?? EASE.cinematic)(time);
   const mix = (x, y) => x + (y - x) * q;
   const [sa, sb] = [a, b].map(({ layer, piece, p }) => { const z = sizeOf(layer, piece); return { ...z, w: z.width * p.scale, h: z.height * p.scale }; });
@@ -188,7 +200,8 @@ function drawMorph(d, a, b, t, s) {
   const radius = `${mix(corner(a), corner(b))}px`;
   const box = d.createElement('div');
   box.dataset.ekMorph = b.layer.id;
-  box.style.cssText = `position:absolute;left:${mix(a.at.x, b.at.x) - w / 2}px;top:${mix(a.at.y, b.at.y) - h / 2}px;width:${w}px;height:${h}px;`
+  // Placed by a transform: left and top would snap to whole pixels.
+  box.style.cssText = `position:absolute;left:0;top:0;transform:translate(${mix(a.at.x, b.at.x) - w / 2}px, ${mix(a.at.y, b.at.y) - h / 2}px);width:${w}px;height:${h}px;`
     + `opacity:${mix(a.p.opacity, b.p.opacity)};`;
   // A faded piece shows no shadow (its mask cuts it): the shadow leaves or comes in on its own.
   const shade = d.createElement('div'), casts = ({ layer }) => (layer.shadow && !layer.fade ? 1 : 0);
@@ -201,15 +214,14 @@ function drawMorph(d, a, b, t, s) {
   if (fade) clip.style.maskImage = `linear-gradient(#000 ${(1 - fade) * 100}%, transparent)`;
   box.append(clip);
   const smooth = (x) => { const v = Math.min(1, Math.max(0, x)); return v * v * (3 - 2 * v); };
-  const shown = swap ? [1 - smooth(q / 0.4), smooth((q - 0.4) / 0.45)] : [1 - smooth((q - 0.65) / 0.3), smooth((q - 0.25) / 0.4)];
+  const shown = swap ? [q < 0.53 ? 1 : 0, smooth((q - 0.47) / 0.06)] : [1 - smooth((q - 0.65) / 0.3), smooth((q - 0.25) / 0.4)];
   for (const [side, size, opacity] of [[a, sa, shown[0]], [b, sb, shown[1]]]) {
     const content = d.createElement('div');
     content.dataset.ekSide = '';
     content.style.cssText = `position:absolute;left:0;top:0;width:${size.width}px;height:${size.height}px;transform-origin:0 0;`
-      + `transform:scale(${w / size.width});opacity:${opacity};`;
-    fill(d, content, side.layer, side.piece);
-    if (swap && opacity < 1) content.style.filter = `blur(${(12 * (1 - opacity)) / (s * (w / size.width))}px)`; // 12 stage pixels at most
-    if (side === a || swap) { clip.append(content); continue; }
+      + `transform:translateY(${align === 'bottom' ? h - size.height * (w / size.width) : 0}px) scale(${w / size.width});opacity:${opacity};`;
+    fill(d, content, side.layer, side.piece, t, side.p.scroll);
+    if (side === a) { clip.append(content); continue; }
     // b covers the whole box, also under its content while a taller piece shrinks to its size.
     const cover = d.createElement('div');
     cover.style.cssText = `position:absolute;inset:0;background:${color(b)};opacity:${opacity};`;
@@ -265,15 +277,19 @@ export async function drawLayers(d, layers, t, shapes, overrides = {}, frame = n
     const at = frame && place(p);
     const left = frame ? at.x - width / 2 : piece.left + d.defaultView.scrollX / z + c.left;
     const top = frame ? at.y - height / 2 : piece.top + d.defaultView.scrollY / z + c.top;
-    const move = frame ? '' : `translate(${p.x / z}px, ${p.y / z}px) `;
+    // Placed by a transform: left and top would snap to whole pixels, and a slow drift would advance in jumps.
+    const move = `translate(${left + (frame ? 0 : p.x / z)}px, ${top + (frame ? 0 : p.y / z)}px)`;
     const box = d.createElement('div');
     box.dataset.ekLayer = layer.id;
-    box.style.cssText = `position:absolute;left:${left}px;top:${top}px;`
+    box.style.cssText = `position:absolute;left:0;top:0;`
       + `width:${width}px;height:${height}px;transform-origin:center;opacity:${p.opacity};`
-      + `transform:${move}scale(${p.scale});`;
+      + `transform:${move} scale(${p.scale});`;
     box.dataset.ekScale = String(p.scale);
     box.dataset.ekOpacity = String(p.opacity);
-    fill(d, box, look, piece);
+    if (p.blur) box.dataset.ekBlur = String(p.blur);
+    if (p.scroll) box.dataset.ekScroll = String(p.scroll);
+    if (p.reveal !== undefined && p.reveal < 1) box.dataset.ekReveal = `${look.revealFrom ?? 'left'} ${p.reveal}`;
+    fill(d, box, look, piece, t, p.scroll);
     dress(box, look, piece, p, s * p.scale); // shadows and blur do not grow with the piece
     host.append(box);
     sources.push(piece.el);
@@ -301,7 +317,8 @@ export function layerTexts(d, id) {
     const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
     return x > area.left && x < area.right && y > area.top && y < area.bottom;
   };
-  return [...box.querySelectorAll('*')].filter((el) => shown(el) && (el.localName === 'text' ? !el.hasAttribute('data-ek-shadow') : el.namespaceURI === 'http://www.w3.org/1999/xhtml' && own(el)));
+  const waiting = (el) => { const w = el.closest('[data-ek-wait]'); return !!w && w.style.opacity === '0'; };
+  return [...box.querySelectorAll('*')].filter((el) => shown(el) && !waiting(el) && (el.localName === 'text' ? !el.hasAttribute('data-ek-shadow') : el.namespaceURI === 'http://www.w3.org/1999/xhtml' && own(el)));
 }
 
 /** Shapes of a layer's source element as it is now (the source is shown again while measuring). */

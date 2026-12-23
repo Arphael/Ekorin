@@ -339,7 +339,7 @@ In a stage scene a layer's `x`, `y` are the place of its center in the frame, in
 | `radius` | Corners in app pixels; the element's own by default |
 | `crop` | `top`, `right`, `bottom`, `left`: app pixels cut from each side; below 0 adds room |
 | `hold` (stage only) | Film second whose state the piece keeps, even if the app moves on |
-| `morph` (stage only) | `{ from, start, end, ease?, swap? }`: this layer comes out of layer `from` of its scene, which is not drawn after `start`. `ease` is `cinematic` by default and cannot be `smooth`. `swap`: the old content leaves before the new one comes in, for pieces with different texts |
+| `morph` (stage only) | `{ from, start, end, ease?, swap? }`: this layer comes out of layer `from` of its scene, which is not drawn after `start`. `ease` is `cinematic` by default and cannot be `smooth`. `swap`, `align`: see §18 |
 | `width` (stage only) | App pixels: lays the element out at this width, for the piece only |
 | `fade` (stage only) | Share of its height (0-1) that fades out at the bottom |
 
@@ -383,3 +383,33 @@ A caption with `style: "title"` has no box and is placed by the timeline:
 ### Scene templates
 
 `ekorin scene new` takes the padding of the template from the safe area of the brief's platforms: the largest box clear of cut-outs and centered in the frame. Without a timeline there is no frame size yet, so it keeps the old side padding of 10 %.
+
+## 18. As built: finish (2026-12-23)
+
+Optional fields, on top of §17.
+
+| Field | Where | Meaning |
+| --- | --- | --- |
+| `scroll` | keyframe of a layer | App pixels its content has moved up inside its frame, which stays in place. For a piece taller than its `crop` |
+| `hide` | layer | List of `{ source, until }`: elements inside the piece (CSS selectors) that do not show before second `until`, while another piece brings them in |
+| `morph.swap` | layer | The new content replaces the old one halfway, in two or three frames, for pieces with different texts: never two texts to read at once, never an empty piece |
+| `morph.align` | layer | Side where both contents meet: `top` (default) or `bottom`, for a card that grows upwards |
+| `tracking` | title | Letter spacing in em, -0.2 to 1 |
+| `drift` | title | Share by which the title slowly grows from `start` to `end`, 0 to 0.2 |
+
+Pieces are placed with a transform instead of `left` and `top`, which snap to whole pixels. A slow drift now advances in quarter-pixel steps, the browser's limit. **Rendering an older cut again gives different frame hashes**; cuts already made do not change.
+
+### Finish checks
+
+All are warnings and never block a cut (`src/checks/finish.ts`). Except `brand`, which looks at every title, they apply to stage scenes.
+
+| Check | When |
+| --- | --- |
+| `calm` | A piece moves faster than a quarter of the frame's long side per second |
+| `stillness` | Nothing moves for more than 0.8 s |
+| `message` | Pieces for more than 3 s without a title |
+| `brand` | The last title on screen is smaller than the largest one of the film |
+| `text-cut` | The edge of its piece, or another piece, cuts a readable text. Not while it scrolls |
+| `transition` | Halfway through a change: two texts at once, nothing readable, two half-faded pieces that cross, or the same piece seen twice |
+
+The first four need only the timeline. The last two look at the page every 0.1 s while something enters, leaves, changes or travels. Crossing or repeated pieces are reported as `intended` when one of them has `overlap`.

@@ -120,7 +120,24 @@ The fields are those of doc 02 §17. The operations are pure functions in `src/s
 - **Keyframes:** every curve, `blur`, and "Key n" to move the playhead there. Layers also have shadow and order.
 - **Moving, duplicating or inserting scenes** also shifts `hold`, `morph` and the light, and removes a transition that is no longer valid.
 - **Checks:** the new warnings appear on the ruler like the others.
-- **Only in `timeline.json`:** `hold`, `morph`, `width`, `fade`, `crop`, `radius`, `background`, `delay`, `reveal` and `revealFrom` of layers; `weight` and `proof` of captions; the light's keyframes and size; `type` of actions; `video.fonts`. Studio keeps them.
+- **Only in `timeline.json`:** `proof` of captions, `type` of actions and `video.fonts`. Studio keeps them. The rest of what was here is now edited in Studio (§5e).
+
+## 5e. As built: finishing tools (2026-12-23)
+
+The fields are those of doc 02 §17 and §18.
+
+| Tool | Where | What it does |
+| --- | --- | --- |
+| Piece | Inspector, with a layer selected | Crop, corners, width, backing, fade, delay, reveal side and hold. "Hold here" holds the state at the playhead. "Hide something inside…" picks an element in the app; it stays hidden until the end of the scene unless its second is changed |
+| Turn into… | Under Piece, in a stage scene | Picks an element of the app: a new layer comes out of the selected one from the playhead on (1.6 s, `swap`), in the same place. The first layer gets a `hold` at that second unless it has one. The new layer shows the fields of its `morph`; "Undo the link" removes it |
+| Speed, Add drift | Above Keyframes | Pixels per second with the limit of `calm`. "Add drift" makes the piece move slowly, up and closer, through the still stretch around the playhead |
+| Style | Inspector, with a title selected | `opening`, `moment`, `brand` or `call`: size, weight, spacing, drift, motion and times. Place and color stay. Tall frames have their own sizes |
+| Moments | Toolbar | A frame of each title side by side, with the safe area, the center and the `x` of the title. A click goes to that title. If the workspace has `style/<title id>.png`, that approved frame is shown next to it |
+| Light, Background only | Inspector, with a stage scene selected | Color, size and keyframes of the light. "Background only" hides pieces and texts in the preview, not in the film |
+
+- **Marks without running anything:** `calm`, `stillness`, `message` and `brand` appear on the ruler after each edit. "Check" adds the rest, until the next edit.
+- **Lanes:** captions, layers and audio clips that overlap in time are drawn one under another, so each can be selected.
+- **Moments** come from `POST /studio/api/moments`, which opens the editor's timeline, saved or not, in a separate Chromium.
 
 ## 6. Tests
 
@@ -130,6 +147,7 @@ The fields are those of doc 02 §17. The operations are pure functions in `src/s
   - Phase B: edit a caption in the inspector and see it in the preview; Ctrl+S gives a `studio` commit with the described message; a camera key panned by dragging and undone; an agent change arriving with a notice.
   - Phase C: audio added with its waveform; a scene duplicated, an intro inserted from its template and moved first, then saved; checks marked on the ruler; a layer lifted from the preview, converted and its text edited, showing the content warning.
   - Premium tools: a piece dragged and scaled, a title moved, scene length, transition and background, and lifting from a stage scene.
+- **UI (`src/studio/ui-finish.test.ts`):** the tools of §5e on the weekly example, with its own ports, so it can run at the same time as `ui.test.ts`.
 - **E2E 12.4 (`src/cli/cut.test.ts`):** as described above, through Studio's own save endpoint. It includes the conflict case and cut `v002`.
 - **Conflict case:** the agent tries to change `cap-1` → the CLI returns a conflict exit code and writes nothing.
 - **Manual checklist before each release:** open real Studio, edit a caption, a camera keyframe, a cursor point and the music trim; save; confirm the `studio` commit and that the render reflects all four changes.

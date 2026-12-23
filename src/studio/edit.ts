@@ -4,6 +4,7 @@
 // layers that start inside it: moving the scene moves them. Audio stays in film time (music spans scenes).
 import { TITLE_KEYS, transitionErrors, type Caption, type ProductScene, type Scene, type Stage, type Timeline } from '../compose/timeline.ts';
 import { sample } from '../compose/runtime/motion.js';
+import { keysOf, ownTime, pose, restOf, same } from '../compose/runtime/layers.js';
 import type { Layer, LayerKeyframe } from '../compose/layers.ts';
 import { applyAll, locate, type Collection, type Op } from './core.ts';
 
@@ -224,6 +225,87 @@ export function titleOps(tl: Timeline, id: string, on: boolean, box?: Parameters
   return on ? [{ op: 'update', id, set: titleFields(tl, c.start, c.end, box) }] : [{ op: 'update', id, set: {}, unset: ['style', ...TITLE_KEYS.filter((k) => c[k] !== undefined)] }];
 }
 
+export type TitleStyle = 'opening' | 'moment' | 'brand' | 'call';
+/** The titles of a film: how it opens, what each moment says, the brand that closes it and its call. The brand is the largest. */
+export const TITLE_STYLES: Record<TitleStyle, Required<Pick<Caption, 'size' | 'weight' | 'tracking' | 'drift' | 'motion' | 'enter' | 'exit'>>> = {
+  opening: { size: 0.137, weight: 600, tracking: -0.04, drift: 0.012, motion: 'fade', enter: 1.4, exit: 0.8 },
+  moment: { size: 0.117, weight: 600, tracking: -0.04, drift: 0.012, motion: 'rise', enter: 1.1, exit: 0.7 },
+  brand: { size: 0.148, weight: 600, tracking: -0.04, drift: 0.012, motion: 'fade', enter: 1.4, exit: 0 },
+  call: { size: 0.045, weight: 400, tracking: -0.005, drift: 0.006, motion: 'fade', enter: 1.4, exit: 0 },
+};
+/** Shares of the short side for a tall frame, where a line has less room. */
+const TALL: Record<TitleStyle, number> = { opening: 0.139, moment: 0.098, brand: 0.139, call: 0.048 };
+const titleStyle = (tl: Timeline, s: TitleStyle) => (tl.video.height > tl.video.width ? { ...TITLE_STYLES[s], size: TALL[s] } : TITLE_STYLES[s]);
+/** The style a title has, by its looks and whether it stays to the end, or null when it was changed by hand. */
+export const styleOfTitle = (tl: Timeline, c: Caption): TitleStyle | null => (Object.keys(TITLE_STYLES) as TitleStyle[]).find((name) => {
+  const s = titleStyle(tl, name);
+  return c.size === s.size && (c.weight ?? 600) === s.weight && c.tracking === s.tracking && c.drift === s.drift && !c.exit === !s.exit;
+}) ?? null;
+/** Gives a title one of the styles; its place, color and times on screen stay. */
+export function titleStyleOps(tl: Timeline, id: string, style: TitleStyle): Op[] {
+  const c = locate(tl, id)!.element as unknown as Caption, s = titleStyle(tl, style), len = c.end - c.start;
+  return [{ op: 'update', id, set: { ...s, enter: r(Math.min(s.enter, len * 0.3)), exit: r(Math.min(s.exit, len * 0.2)) } }];
+}
+
+/** A second to look at each title, in film order: halfway through the time it is whole. */
+export const moments = (tl: Timeline): { id: string; text: string; t: number }[] => tl.tracks.captions.filter((c) => c.style === 'title').sort((a, b) => a.start - b.start)
+  .map((c) => ({ id: c.id, text: c.text, t: Math.round(Math.round(((c.start + (c.enter ?? 0) + c.end - (c.exit ?? 0)) / 2) * tl.video.fps) / tl.video.fps * 1e6) / 1e6 }));
+
+// ---------- pieces ----------
+
+/** The lane of each span on its track: those that overlap go one under another. */
+export function lanes(spans: [number, number][]): number[] {
+  const ends: number[] = [], out: number[] = [];
+  for (const i of spans.map((_, n) => n).sort((a, b) => spans[a][0] - spans[b][0])) {
+    const [from, to] = spans[i], free = ends.findIndex((e) => e <= from);
+    out[i] = free < 0 ? ends.length : free;
+    ends[out[i]] = to;
+  }
+  return out;
+}
+
+const layerOf = (tl: Timeline, id: string) => {
+  const layers = tl.tracks.layers ?? [], l = layers.find((x) => x.id === id), scene = tl.scenes.find((s) => s.id === l?.scene);
+  if (!l || scene?.kind !== 'product') throw new Error(`no layer ${id}`);
+  return { l, layers, scene, rest: restOf(scene.stage, tl.video.width, tl.video.height) as { x: number; y: number } };
+};
+
+/** Cuts a layer on one side by app pixels (below 0, room around it); 0 or undefined: not cut there. */
+export function cropOps(tl: Timeline, id: string, side: keyof NonNullable<Layer['crop']>, px: number | undefined): Op[] {
+  const { [side]: _, ...rest } = layerOf(tl, id).l.crop ?? {}, crop = px ? { ...rest, [side]: px } : rest;
+  return [Object.keys(crop).length ? { op: 'update', id, set: { crop } } : { op: 'update', id, set: {}, unset: ['crop'] }];
+}
+
+/**
+ * Ops that turn a layer of a stage scene into another element (`source`) from `t` on: a new layer that comes
+ * out of it where it is. The first keeps the state the app had at `t`, so the app may go on under it.
+ */
+export function morphInto(tl: Timeline, id: string, source: string, t: number): Op[] {
+  const { l, layers, scene, rest } = layerOf(tl, id), taken = layers.find((x) => x.morph?.from === id);
+  if (!scene.stage) throw new Error(`${id} can turn into another piece only in a scene with a background`);
+  if (taken) throw new Error(`${id} already turns into ${taken.id}`);
+  const start = r(t), end = r(Math.min(t + 1.6, scene.end));
+  if (start < scene.start || start >= scene.end) throw new Error(`move the playhead into ${scene.id}, where ${id} is`);
+  if (l.morph && start < l.morph.end) throw new Error(`${id} is still changing until ${l.morph.end} s`);
+  if (end - start < 0.5) throw new Error('no time left in the scene for the change');
+  const p = pose(keysOf(l), start, rest);
+  const next: Layer = { id: allocator(tl)('layers'), scene: l.scene, source, mode: 'live', ...(l.shadow && { shadow: l.shadow }), ...(l.order !== undefined && { order: l.order }),
+    morph: { from: id, start, end, ease: 'cinematic', swap: true }, keyframes: [{ t: end, x: Math.round(p.x), y: Math.round(p.y), scale: r(p.scale) }] };
+  return [...(l.hold === undefined ? [{ op: 'update', id, set: { hold: start } } as Op] : []), { op: 'add', collection: 'layers', element: next as unknown as El }];
+}
+
+/** Ops that make a layer drift, up and closer, through the stretch around `t` in which it is still. */
+export function driftOps(tl: Timeline, id: string, t: number): Op[] {
+  const { l, layers, scene, rest } = layerOf(tl, id), delay = l.delay ?? 0, [from, to] = ownTime(layers, l);
+  const keys = [...l.keyframes].sort((a, b) => a.t - b.t), i = keys.findLastIndex((k) => k.t + delay <= t + 1e-6), a = keys[i], b = keys[i + 1];
+  if (!a || t < Math.max(scene.start, from) || t > Math.min(scene.end, to) || a.opacity === 0) throw new Error(`${id} is not on screen at the playhead`);
+  if (b && !same(a, b, rest)) throw new Error(`${id} already moves at the playhead: choose a moment in which it is still`);
+  const stop = r(b?.t ?? Math.min(scene.end, to) - delay), len = stop - a.t;
+  if (len < 0.5) throw new Error(`the time ${id} is still here is too short for a drift`);
+  const next: LayerKeyframe = { ...(b ?? a), t: stop, y: r((a.y ?? rest.y) - 0.9 * len), scale: r((a.scale ?? 1) * (1 + 0.002 * len)), ease: 'linear' };
+  return [{ op: 'update', id, set: { keyframes: [...keys.slice(0, i + 1), next, ...keys.slice(i + 2)] } }];
+}
+
 // ---------- direct edits in the preview ----------
 
 /** Index of the layer's keyframe at t (half a frame of tolerance), or -1. */
@@ -268,6 +350,10 @@ export function appView(tl: Timeline, id: string): Timeline {
   const bare = { ...tl, tracks: { ...tl.tracks, layers: (tl.tracks.layers ?? []).filter((l) => l.scene !== id) } };
   return applyAll(bare, tidy(bare, [{ op: 'update', id, set: {}, unset: ['stage'] }])).timeline;
 }
+
+/** The timeline with neither the pieces of a scene nor any text, to see its background and light alone. */
+export const backdropOnly = (tl: Timeline, id: string): Timeline =>
+  ({ ...tl, tracks: { ...tl.tracks, captions: [], layers: (tl.tracks.layers ?? []).filter((l) => l.scene !== id) } });
 
 /** The op that lifts an element of the product scene at `t` to a live layer: a slow rise, or a slow entrance on a stage. */
 export function liftLayer(tl: Timeline, source: string, t: number): Op[] {

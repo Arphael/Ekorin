@@ -6,6 +6,8 @@ import type { Timeline } from '../compose/timeline.ts';
 import type { Steps } from '../cli/steps.ts';
 import { captionClashes, evaluateItem, hiddenShare, keyframesOf, occlusions, safeArea, timingChecks, type CheckResult, type Keyframe, type Measured, type Rgb } from './checks.ts';
 
+import { finishTiming, lookTimes, seenChecks, type Look } from './finish.ts';
+
 export const ARGS = ['--force-color-profile=srgb', '--disable-gpu', '--font-render-hinting=none', '--disable-lcd-text'];
 
 export interface KeyframeResult { t: number; reason: string; image?: string; checks: CheckResult[] }
@@ -16,6 +18,7 @@ type Ekc = {
   inspect(q: { selectors: string[]; captions: string[]; layers?: string[] }): Measured[];
   textHidden(on: boolean, q: { selectors?: string[]; captions?: string[]; layers?: string[] }): void;
   layerBox(id: string): { x: number; y: number; w: number; h: number } | null;
+  look(): Omit<Look, 't'>;
   related(id: string, selectors: string[]): string[];
   samplePixels(b64: string): Promise<Rgb[]>;
 };
@@ -70,10 +73,20 @@ export async function runChecks(o: {
       if (errors.length) result.checks.push({ check: 'page-error', target: 'composition', measured: errors.splice(0).join('; '), threshold: 'none', result: 'fail' });
       keyframes.push(result);
     }
+    // Between the keyframes: what is seen while the pieces of a stage scene change (warnings).
+    const looks: Look[] = [];
+    for (const t of lookTimes(o.timeline)) {
+      looks.push({ t, ...await page.evaluate(async (x) => {
+        const ekc = (window as unknown as { __ekc: Ekc }).__ekc;
+        await ekc.seek(x);
+        return ekc.look();
+      }, t) });
+    }
+    keyframes.push(...seenChecks(looks, Object.fromEntries((o.timeline.tracks.layers ?? []).filter((l) => l.overlap).map((l) => [l.id, l.overlap!]))));
   } finally {
     await browser.close();
   }
-  keyframes.push(...timingChecks(o.timeline));
+  keyframes.push(...timingChecks(o.timeline), ...finishTiming(o.timeline));
   keyframes.sort((a, b) => a.t - b.t);
   const ok = keyframes.every((k) => k.checks.every((c) => c.result !== 'fail'));
   return { ok, safeArea: area.preset, safeAreaSources: area.sources, keyframes };
@@ -107,7 +120,7 @@ export async function runChecks(o: {
   }
 }
 
-const TIMING = new Set(['pace', 'reading', 'claim']); // their limit is worth showing
+const TIMING = new Set(['pace', 'reading', 'claim', 'calm', 'stillness', 'message', 'brand']); // their limit is worth showing
 export function formatChecks(run: CheckRun): string {
   const lines = [`Safe area: ${run.safeArea}${run.safeAreaSources.length ? ` (${run.safeAreaSources.join('; ')})` : ''}`];
   for (const k of run.keyframes) {

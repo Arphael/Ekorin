@@ -124,6 +124,7 @@ test('studio API: audio files only from audio/, tools behind the token', async (
     fragment: (r: string) => { calls.push(`fragment ${r}`); throw new Error(`route ${r} has no evidence`); },
     scene: (t: string, id: string) => { calls.push(`scene ${t} ${id}`); },
     check: async () => ({ ok: true, keyframes: [] }),
+    moments: async (t: { scenes: unknown[] }) => [{ id: 'ttl', text: 'One', t: 1, image: `data:${t.scenes.length}`, approved: null }],
     convert: async (id: string) => `converted ${id}`,
     shapes: (id: string, s?: unknown[]) => { calls.push(`shapes ${id} ${s ? s.length : 'read'}`); return { file: {} as never, blocker: null }; },
   };
@@ -148,6 +149,9 @@ test('studio API: audio files only from audio/, tools behind the token', async (
     assert.equal((await post('shapes', { id: 'lay-01' })).status, 400, 'shapes is required to write');
     assert.equal((await get('shapes?id=lay-01')).status, 200);
     assert.deepEqual(await (await post('convert', { id: 'lay-01' })).json(), { message: 'converted lay-01' });
+    assert.equal((await (await post('moments', { timeline: { scenes: [] } })).json()).moments[0].image, 'data:0');
+    assert.equal((await post('moments', { timeline: { scenes: [] } }, 'bad')).status, 403);
+    assert.equal((await post('moments', { timeline: { scenes: [{ id: '../x', kind: 'free' }] } })).status, 422);
     const evil = await post('check', { timeline: { scenes: [{ id: '../../x', kind: 'free' }] } });
     assert.equal(evil.status, 422, 'an invalid timeline is never checked');
     assert.deepEqual(calls, ['scene intro intro', 'fragment route-b', 'shapes lay-01 read']);
