@@ -166,6 +166,11 @@ test('installCommand follows the lockfile', () => {
   assert.equal(installCommand(['pnpm-lock.yaml']), 'pnpm install --frozen-lockfile');
   assert.equal(installCommand(['yarn.lock']), 'yarn install --frozen-lockfile');
   assert.equal(installCommand(['package.json']), 'npm install');
+  const skip = (file: string, yarnLock = '') => installCommand([file], { ignoreScripts: true, yarnLock });
+  assert.equal(skip('package-lock.json'), 'npm ci --ignore-scripts');
+  assert.equal(skip('pnpm-lock.yaml'), 'pnpm install --frozen-lockfile --ignore-scripts');
+  assert.equal(skip('yarn.lock', '# yarn lockfile v1\n'), 'yarn install --frozen-lockfile --ignore-scripts');
+  assert.equal(skip('yarn.lock', '__metadata:\n  version: 8\n'), 'yarn install --frozen-lockfile --mode=skip-build');
 });
 
 test('contract infer, show and approve', async () => {

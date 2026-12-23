@@ -7,7 +7,7 @@ Status: development. Run from a clone with `npm install` then `npm link` (puts `
 | `ekorin init <project> [--dir <path>]` | Creates the campaign workspace (default `~/ekorin/<project>/`) from `templates/workspace/`, with a local git repo: no remote, commits by `agent <agent@ekorin.local>`. |
 | `ekorin source <repo> <ref> [--package <path>] [--dev-command <cmd>] [--dev-url <url>]` | Resolves `<ref>` to a commit and extracts the frontend with `git archive` into `target/` (in a monorepo: the package plus root manifests and lockfiles). Writes `target/.ekorin-source.json`. The repository is only read. Running it again empties `target/` first, `node_modules` included, and says so: run `ekorin install` again. Without `--dev-url` the port comes from the dev command (`--port`, `-p`, `PORT=`), then `server.port` of the vite config, then the default of the framework; with no clue it assumes 5173 and warns. |
 | `ekorin brief check [--render]` | Validates the YAML of `brief.md` (handoff §10): known fields only, types and allowed values, resolution matching the format, workspace files that exist, audio listed in `audio/LICENSES.md`, decision keys that name real fields. Render-affecting fields without a `confirmed` or `delegated` decision are listed as pending; with `--render` they fail the check. `ekorin source` writes `source.repo`, `ref` and `commit` into the brief, keeping its comments. |
-| `ekorin install` | Installs `target/` dependencies with the command the lockfile implies (`npm ci`, `pnpm install --frozen-lockfile`, `yarn install --frozen-lockfile`, else `npm install`). Runs the repository's install scripts. |
+| `ekorin install [--ignore-scripts]` | Installs `target/` dependencies with the command the lockfile implies (`npm ci`, `pnpm install --frozen-lockfile`, `yarn install --frozen-lockfile`, else `npm install`). Runs the repository's install scripts; `--ignore-scripts` skips them, and a dependency that needs one may then not work. See [Running someone else's project](#running-someone-elses-project). |
 | `ekorin contract infer <route>` | Drafts `routes/<route>/api-contract.json` from the source and `routes/<route>/seed.json` (doc 04 §7), prints the approval table and the review list. |
 | `ekorin contract show <route>` | Approval table, seed summary and approval status. |
 | `ekorin contract approve <route>` | Approves by content hash of contract plus seed (doc 04 §6). |
@@ -24,6 +24,14 @@ Status: development. Run from a clone with `npm install` then `npm link` (puts `
 | `ekorin check` | Runs the doc 02 §7 checks (present, overflow, clipping, safe zone, minimum size, contrast) on the composition's keyframes, including the texts of layers at rest. Exit 1 if any fails; occlusion by a layer is listed as a warning (or `intended` with the layer's `overlap`) and never fails. A title crossing other text fails; captions over pieces, abrupt movements, texts too short to read and claims shown before their `proof` are warnings (doc 02 §17). |
 | `ekorin cut [--workers <n>]` | Versioned cut `film/vNNN/` (`film.mp4` with the mixed `audio` track, `frames.sha256`, `keyframes/`, `report.json`, `storyboard.md`, `source/`). Refuses when the brief has errors or pending render decisions, a route's evidence is missing, failed or stale (source commit or contract changed), an important caption has no evidence, or any check fails. Never overwrites a cut; updates `film/versions.json` and commits `cut vNNN`. |
 | `ekorin examples export <name> <dir> [--route a\|b\|c\|all]` | Exports an example app as a git repo with its route branches and tags (doc 01 §4). |
+
+## Running someone else's project
+
+`install` and the commands that start the dev server (`verify`, `preview`, `studio`, `render`, `check`, `cut`, `layer convert`) run the project's code with your permissions.
+
+- **Environment:** that code gets only the basic variables (system paths, user and temporary folders, language, proxy, Node version managers), not the tokens in your environment. If the project needs others, name them in `EKORIN_PASS_ENV` before running Ekorin, separated by commas: `EKORIN_PASS_ENV=NPM_TOKEN,API_URL`. Proxy variables are passed as they are, with their password if they have one.
+- **Install scripts:** `ekorin install --ignore-scripts` does not run them, but the repository's package manager configuration still applies, and the project's code runs when the dev server starts.
+- **What this does not do:** the code can still read your files and use the network. Open a repository you do not trust in a virtual machine or container.
 
 ## steps.json (`ekorin.steps/1`)
 

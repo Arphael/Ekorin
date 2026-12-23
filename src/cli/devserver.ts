@@ -1,5 +1,6 @@
 // The app's dev server inside target/: started for verify, preview and render, stopped by our own pid.
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { ENV_HINT, projectEnv } from './env.ts';
 import { CliError } from './workspace.ts';
 
 /** What follows `server` in a vite config: its own port, not that of the preview or of a proxy. */
@@ -40,10 +41,10 @@ const up = async (url: string) => { try { return (await fetch(url)).status < 500
 
 export async function startDevServer(cwd: string, command: string, url: string): Promise<ChildProcess> {
   if (await up(url)) throw new CliError(`${url} is already in use: stop that server first (Ekorin never reuses one)`);
-  const child = spawn(command, { cwd, shell: true, stdio: 'ignore', detached: process.platform !== 'win32' });
+  const child = spawn(command, { cwd, env: projectEnv(), shell: true, stdio: 'ignore', detached: process.platform !== 'win32' });
   const end = Date.now() + 60_000;
   while (!(await up(url))) {
-    if (child.exitCode !== null) throw new CliError(`dev server exited with ${child.exitCode}: ${command}`);
+    if (child.exitCode !== null) throw new CliError(`dev server exited with ${child.exitCode}: ${command}\n${ENV_HINT}`);
     if (Date.now() > end) { stopDevServer(child); throw new CliError(`dev server did not answer at ${url} within 60 s`); }
     await new Promise((r) => setTimeout(r, 250));
   }

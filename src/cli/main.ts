@@ -18,7 +18,7 @@ const USAGE = `Usage: ekorin <command>
   source <repo> <ref> [--package <path>]     extract the frontend at <ref> into target/
          [--dev-command <cmd>] [--dev-url <url>]
   brief check [--render]                     validate brief.md (--render: pending decisions fail)
-  install                                    install target/ dependencies (runs the repo's install scripts)
+  install [--ignore-scripts]                 install target/ dependencies (runs the repo's install scripts unless skipped)
   contract infer|show|approve <route>        simulated API contract of a route
   verify <route>                             run routes/<route>/steps.json against the simulated API
   compose <route> [--force]                  initial composition/timeline.json from the route's steps
