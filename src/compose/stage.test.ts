@@ -30,7 +30,7 @@ mkdirSync(join(ws, 'assets'));
 for (const f of ['api-contract.json', 'seed.json']) cpSync(join(ROOT, 'examples/gear-catalog-vue/contracts/route-a/v1.0', f), join(route, f));
 cpSync(join(ROOT, 'examples/gear-catalog-vue/node_modules/@fontsource/inter/files/inter-latin-600-normal.woff2'), join(ws, 'assets', 'inter.woff2'));
 writeFileSync(join(route, 'steps.json'), JSON.stringify({ format: 'ekorin.steps/1', steps: [
-  { id: 'open', do: 'goto', value: '/' }, { id: 'empty', expect: 'text', target: '#out', value: '' }, { id: 'type', do: 'fill', target: '#q', value: 'lens' }] }));
+  { id: 'open', do: 'goto', value: '/' }, { id: 'empty', expect: 'text', target: '#out', value: '' }, { id: 'type', do: 'fill', target: '#q', value: 'lens' }, { id: 'press', do: 'click', target: '#card' }] }));
 writeFileSync(join(ws, 'composition', 'index.html'), INDEX_HTML);
 writeFileSync(join(ws, 'composition', 'styles.css'), '');
 writeFileSync(join(ws, 'composition', 'timeline.json'), JSON.stringify({
@@ -41,7 +41,7 @@ writeFileSync(join(ws, 'composition', 'timeline.json'), JSON.stringify({
     light: { color: 'rgb(0,0,200)', size: 0.2, keyframes: [{ t: 0, x: 0.1, y: 0.9 }, { t: 2, x: 0.9, y: 0.9, ease: 'linear' }] } } }],
   tracks: {
     camera: [{ id: 'cam-01', t: 0, x: 0.5, y: 0.5, zoom: 1, ease: 'linear' }], cursor: [], audio: [],
-    actions: [{ id: 'act-01', t: 1, step: 'routes/route-a/steps.json#type', type: 0.8 }],
+    actions: [{ id: 'act-01', t: 1, step: 'routes/route-a/steps.json#type', type: 0.8 }, { id: 'act-02', t: 2.2, step: 'routes/route-a/steps.json#press' }],
     captions: [{ id: 'ttl', start: 1, end: 3, text: 'Find it.', style: 'title', x: 0.5, y: 0.05, size: 0.12, align: 'center', enter: 0.5, exit: 0.5, color: '#ffffff' }],
     layers: [
       { id: 'card', scene: 'sc-01', source: '#card', mode: 'live', order: 1, shadow: 'studio', keyframes: [{ t: 0, x: 320, y: 180 }, { t: 3, x: 420, y: 180, ease: 'smooth' }] },
@@ -125,6 +125,13 @@ test('stage scenes: only the pieces show, placed in the frame; titles and typing
     assert.equal(await typed(), 'l');
     await seek(0.9);
     assert.equal(await typed(), '');
+
+    // As in a browser, a click elsewhere takes the focus, and its ring, off the field.
+    const focused = () => app.locator('body').evaluate((b) => b.ownerDocument.activeElement!.id);
+    await seek(2);
+    assert.equal(await focused(), 'q');
+    await seek(2.4);
+    assert.equal(await focused(), '');
 
     // Titles: enter, rest, exit; no box, in the film's font.
     const title = page.locator('[data-caption="ttl"]');

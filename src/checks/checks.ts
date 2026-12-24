@@ -1,4 +1,4 @@
-// Automatic checks of doc 02 §7 (handoff §9.4.a): pure parts. Measurements come from the composition
+// Automatic checks of doc 02 §7: pure parts. Measurements come from the composition
 // page (runtime.js inspect()); background pixels from a capture with the text hidden.
 import { EASE, sample } from '../compose/runtime/motion.js';
 import { keysOf, ownTime, paintOrder, pose, restOf, same, settled } from '../compose/runtime/layers.js';
@@ -239,12 +239,16 @@ export interface Measured {
 // warn and intended never block a cut (occlusion, layer-fidelity decisions 1 and 5).
 export interface CheckResult { check: string; target: string; measured: number | string; threshold: number | string; result: 'pass' | 'fail' | 'warn' | 'intended' }
 
-const MIN_CAPTION = 0.043, MIN_PRODUCT = 0.026; // of the frame's short side (doc 02 §7)
+export const MIN_CAPTION = 0.043, MIN_PRODUCT = 0.026; // of the frame's short side (doc 02 §7)
 
-export function evaluateItem(m: Measured, ctx: { area: Area; width: number; height: number; background: Rgb[] }): CheckResult[] {
+/** Its content moves inside its frame: what it shows goes by. */
+export const scrolls = (l: { keyframes: { scroll?: number }[] }) => new Set(l.keyframes.map((k) => k.scroll ?? 0)).size > 1;
+
+/** passing: a text of a piece that scrolls. It comes from outside the safe area, or goes there: noted, not a failure. */
+export function evaluateItem(m: Measured, ctx: { area: Area; width: number; height: number; background: Rgb[]; passing?: boolean }): CheckResult[] {
   const target = m.label ?? (m.kind === 'caption' ? `caption ${m.id}` : m.id);
   const res = (check: string, measured: number | string, threshold: number | string, ok: boolean): CheckResult =>
-    ({ check, target, measured, threshold, result: ok ? 'pass' : 'fail' });
+    (!ok && ctx.passing && (check === 'safe-zone' || check === 'clipping') ? { check, target, measured, threshold: 'intended: its piece scrolls, and it goes by', result: 'intended' } : { check, target, measured, threshold, result: ok ? 'pass' : 'fail' });
   if (!m.exists || !m.rect) return [res('present', 'missing', 'visible at the keyframe', false)];
   const r = m.rect;
   const out: CheckResult[] = [];

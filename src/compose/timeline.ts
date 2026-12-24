@@ -32,6 +32,8 @@ export interface Caption {
   enter?: number; exit?: number; motion?: 'rise' | 'fade' | 'blur';
   /** Letter spacing in em; share by which it slowly grows from start to end. */
   tracking?: number; drift?: number;
+  /** A picture of the workspace's assets/, `size` tall, in the place of the text, which describes it (a logo). */
+  image?: string;
 }
 export interface Timeline {
   schema: string;
@@ -144,7 +146,7 @@ export function transitionErrors(s: Scene, prev: Scene | undefined): string[] {
   return out;
 }
 
-export const TITLE_KEYS = ['x', 'y', 'size', 'align', 'weight', 'color', 'enter', 'exit', 'motion', 'tracking', 'drift'] as const;
+export const TITLE_KEYS = ['x', 'y', 'size', 'align', 'weight', 'color', 'enter', 'exit', 'motion', 'tracking', 'drift', 'image'] as const;
 function titleErrors(c: Caption): string[] {
   const used = TITLE_KEYS.filter((k) => c[k] !== undefined);
   if (c.style !== 'title') return used.length ? [`${used.join(', ')}: only for style title`] : [];
@@ -156,6 +158,7 @@ function titleErrors(c: Caption): string[] {
   if (c.motion !== undefined && !['rise', 'fade', 'blur'].includes(c.motion)) out.push('motion must be rise, fade or blur');
   if (c.tracking !== undefined && !between(c.tracking, -0.2, 1)) out.push('tracking must be between -0.2 and 1 em');
   if (c.drift !== undefined && !between(c.drift, 0, 0.2)) out.push('drift must be between 0 and 0.2');
+  if (c.image !== undefined && !(typeof c.image === 'string' && /^assets\/[^\\:?#]+$/.test(c.image) && !c.image.split('/').includes('..'))) out.push('image must be a file inside assets/');
   if (c.weight !== undefined && !between(c.weight, 1, 1000)) out.push('weight must be between 1 and 1000');
   if (c.color !== undefined && !cssValue(c.color)) out.push('color: a CSS color');
   const enter = c.enter ?? 0, exit = c.exit ?? 0;

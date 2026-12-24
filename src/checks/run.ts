@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { chromium } from '../tools.ts';
 import type { Timeline } from '../compose/timeline.ts';
 import type { Steps } from '../cli/steps.ts';
-import { captionClashes, evaluateItem, hiddenShare, keyframesOf, occlusions, safeArea, timingChecks, type CheckResult, type Keyframe, type Measured, type Rgb } from './checks.ts';
+import { captionClashes, evaluateItem, scrolls, hiddenShare, keyframesOf, occlusions, safeArea, timingChecks, type CheckResult, type Keyframe, type Measured, type Rgb } from './checks.ts';
 
 import { finishTiming, lookTimes, seenChecks, type Look } from './finish.ts';
 
@@ -57,7 +57,7 @@ export async function runChecks(o: {
       const items = await page.evaluate((q) => (window as unknown as { __ekc: Ekc }).__ekc.inspect(q), { selectors: kf.targets, captions: kf.captions, layers: kf.layers ?? [] });
       const boxes = await layerBoxes(page, kf.layers ?? [], kf.targets);
       for (const item of items) {
-        const checks = evaluateItem(item, { area, width, height, background: await background(page, item) });
+        const checks = evaluateItem(item, { area, width, height, background: await background(page, item), passing: item.kind === 'layer' && (o.timeline.tracks.layers ?? []).some((l) => l.id === item.id.split(':')[1] && scrolls(l)) });
         // Contrast is measured without the layers above; an item they hide whole has nothing left to read.
         const above = item.kind === 'projection' ? boxes.filter((l) => !l.related.includes(item.id)) : item.kind === 'layer' ? boxes.slice(boxes.findIndex((l) => l.id === item.id.split(':')[1]) + 1) : [];
         const gone = !!item.rect && hiddenShare(item.rect, above.map((l) => l.box)) >= 0.95;

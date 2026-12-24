@@ -157,6 +157,8 @@ function newBackdrop() {
   proj.before(el);
   return el;
 }
+// How a light fades, in % of its radius and of its color: eased, so that its edge is not seen.
+const FALLOFF = [[0, 100], [25, 74], [50, 40], [75, 13], [100, 0]];
 function drawStage(scene, t) {
   const on = !!scene?.stage && !Object.keys(overrides).length; // layer convert compares inside the app
   if (on || backdrop) {
@@ -178,7 +180,7 @@ function drawStage(scene, t) {
     const p = sample(light.keyframes.map((k) => ({ x: 0.5, y: 0.5, opacity: 1, ...k })), ['x', 'y', 'opacity'], t);
     const r = light.size * Math.max(W, H);
     Object.assign(glow.style, { width: `${2 * r}px`, height: `${2 * r}px`, opacity: String(p.opacity),
-      background: `radial-gradient(closest-side, ${light.color}, transparent)`, transform: `translate(${p.x * W - r}px, ${p.y * H - r}px)` });
+      background: `radial-gradient(closest-side, ${FALLOFF.map(([at, n]) => `color-mix(in srgb, ${light.color} ${n}%, transparent) ${at}%`)})`, transform: `translate(${p.x * W - r}px, ${p.y * H - r}px)` });
   }
   return true;
 }
@@ -220,13 +222,21 @@ function setValue(el, value, events) {
   for (const type of events) el.dispatchEvent(new (win().Event)(type, { bubbles: true }));
 }
 
+/** Where a real click leaves the focus: in a field, or in nothing that would show its ring. */
+function pressOn(el) {
+  const field = el.closest('input:not([type=checkbox], [type=radio], [type=button], [type=submit]), textarea, select');
+  if (field) field.focus();
+  else el.ownerDocument.activeElement?.blur();
+  el.click();
+}
+
 function applyDo(step) {
   const el = step.target ? find(step.target) : null;
   if (step.target && !el) throw new Error(`step ${step.id}: ${step.target} not found`);
   switch (step.do) {
-    case 'click': el.click(); break;
+    case 'click': pressOn(el); break;
     case 'fill': el.focus(); setValue(el, step.value, step.typing ? ['input'] : ['input', 'change']); break;
-    case 'check': if (!el.checked) el.click(); break;
+    case 'check': if (!el.checked) pressOn(el); break;
     case 'select': setValue(el, step.value, ['input', 'change']); break;
     case 'scroll': break; // the projection shows the whole viewport: the camera does the move
     default: throw new Error(`step ${step.id}: ${step.do} is applied by the runtime`);
@@ -363,6 +373,17 @@ function drawCursor(t, frameBox) {
   pulse.setAttribute('opacity', String(click ? 1 - p : 0));
 }
 
+// Pictures of titles, decoded before any frame is taken.
+const pictures = new Map();
+async function loadPictures() {
+  await Promise.all(tl.tracks.captions.filter((c) => c.image && !pictures.has(c.image)).map(async (c) => {
+    const img = new Image();
+    img.src = `/__ekorin/assets/${c.image.replace(/^assets\//, '').split('/').map(encodeURIComponent).join('/')}`;
+    await img.decode();
+    pictures.set(c.image, img);
+  }));
+}
+
 function drawCaptions(t) {
   const active = tl.tracks.captions.filter((c) => t >= c.start && t < c.end);
   if (captionsEl.dataset.ids !== active.map((c) => c.id).join()) {
@@ -370,7 +391,8 @@ function drawCaptions(t) {
       const el = document.createElement('div');
       el.className = `caption ${c.style ?? ''}`;
       el.dataset.caption = c.id;
-      el.textContent = c.text;
+      const picture = pictures.get(c.image);
+      if (picture) { picture.alt = c.text; el.replaceChildren(picture); } else el.textContent = c.text;
       return el;
     }));
     captionsEl.dataset.ids = active.map((c) => c.id).join();
@@ -379,12 +401,13 @@ function drawCaptions(t) {
 }
 
 // A title is placed by its top and its left edge, center or right edge (align), without a box. It comes in
-// over `enter` seconds and leaves over `exit`, always by fading and, by motion, rising or coming into focus.
+// over `enter` seconds and leaves over `exit`, always by fading; by motion, it also rises as it comes, or goes in and
+// out of focus.
 function drawTitle(el, c, t) {
   const size = c.size * Math.min(W, H), align = c.align ?? 'left', motion = c.motion ?? 'rise';
   const into = c.enter ? EASE.outQuint(clamp((t - c.start) / c.enter, 0, 1)) : 1;
   const out = c.exit ? EASE.inOutCubic(clamp((t - (c.end - c.exit)) / c.exit, 0, 1)) : 0;
-  const dy = motion === 'rise' ? (0.35 * (1 - into) - 0.15 * out) * size : 0;
+  const dy = motion === 'rise' ? 0.34 * (1 - into) * size : 0;
   const blur = motion === 'blur' ? 0.2 * (1 - into + out) * size : 0;
   Object.assign(el.style, {
     left: `${c.x * W}px`, top: `${c.y * H}px`, fontSize: `${size}px`, textAlign: align, fontWeight: String(c.weight ?? 600),
@@ -692,6 +715,7 @@ async function update(next) {
   await loadRoutes();
   await loadShapes();
   await loadFonts();
+  await loadPictures();
   camKf = [...tl.tracks.camera].sort((a, b) => a.t - b.t);
   curKf = [...tl.tracks.cursor].sort((a, b) => a.t - b.t);
   delete captionsEl.dataset.ids; // drawn again, also when none is left
@@ -718,6 +742,7 @@ function pick(x, y) {
 // Seeks are serialized: a new one waits for the previous to finish.
 let queue = Promise.resolve();
 const serialSeek = (t) => (queue = queue.then(() => seek(t)));
+queue = loadPictures();
 const init = serialSeek(0).then(() => document.fonts.ready);
 
 window.__ekc = {

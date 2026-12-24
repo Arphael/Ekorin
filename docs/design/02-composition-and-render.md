@@ -413,3 +413,30 @@ All are warnings and never block a cut (`src/checks/finish.ts`). Except `brand`,
 | `transition` | Halfway through a change: two texts at once, nothing readable, two half-faded pieces that cross, or the same piece seen twice |
 
 The first four need only the timeline. The last two look at the page every 0.1 s while something enters, leaves, changes or travels. Crossing or repeated pieces are reported as `intended` when one of them has `overlap`.
+
+## 19. As built: stories and templates (2026-12-24)
+
+`composition/story.json` (`ekorin.story/1`) holds what a film tells; `ekorin compose <route> --template <name>` turns it into an ordinary timeline (`src/compose/story.ts`). Nothing in the timeline depends on the template afterwards: Studio, `check` and `cut` treat it as any other.
+
+It composes twice. A draft puts each piece on screen at scale 1 and measures it in the app: size, smallest text, large picture, background and what surrounds its content. Then every piece goes to the free rectangle, beside or under the titles, where it comes out largest. A piece whose text would be too small is laid out narrower and measured again; if that is not enough, `compose` warns.
+
+| Rule | Why |
+| --- | --- |
+| Different pieces hand over: one leaves, a breath, the next one comes in. Only a piece seen again turns into itself | Two different texts melting together cannot be read |
+| Up to three pieces per moment, one after another; one that is also in the next moment stays and moves | It ties the moments together |
+| Pieces come in from below (tall frame) or from the right (wide), and leave the other way | Movement with one direction |
+| A first piece with a large picture opens close on it and draws back | The product first |
+| With `plays`, the piece settles, the app acts, and then the title comes. A piece of the group that the action creates comes in after it | Cause before effect |
+| In a tall frame, a long piece takes the width, goes down to the foot and scrolls. As the last one, it stays under the brand | It fills the frame and its text stays readable |
+| Middle moments last 12% less and the last one 10% more | Even rhythm feels mechanical |
+| The light takes the brand's first color that is not a grey, only as strong as the titles' contrast allows. Paper is lit in white | A color stains a light background |
+
+Texts of a piece that scrolls are reported by `safe-zone` and `clipping` as `intended`: they go by. A title may carry `image`, a file of `assets/` drawn in place of its text (the logo).
+
+`video.duration_s` stretches the film from 0.8 to 1.3 times its length; outside that, `compose` warns.
+
+## 20. As built: campaign kit (2026-12-24)
+
+`ekorin kit` works from the cut, not from the film being edited (`src/kit/`). The cover is the first title that rests on a verified step; the stills, the largest title of each moment. Subtitles join the texts seen at the same time in one cue. The loop starts with the first piece, lasts 6 to 8 seconds and its end melts into its beginning.
+
+`copy.md` is checked against the limits each network publishes (`src/kit/limits.ts`). Under `Claims`, each phrase about the product names the route and step that shows it, and the step must have passed in that cut. A figure outside any claim is refused. Whether a sentence without figures promises something is for whoever writes it to judge.

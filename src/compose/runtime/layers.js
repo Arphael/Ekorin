@@ -11,8 +11,8 @@ const DEFAULT = { x: 0, y: 0, scale: 1, opacity: 1 };
 const EXTRA = { blur: 0, reveal: 1, scroll: 0 }; // only in the pose of the layers that use them
 const PAD = 40;
 const SHADOWS = {
-  soft: [[0, 40, 90, 'rgba(62,48,28,.16)'], [0, 8, 24, 'rgba(62,48,28,.08)']],
-  studio: [[0, 50, 110, 'rgba(0,0,0,.55)'], [0, 12, 30, 'rgba(0,0,0,.35)']],
+  soft: [[0, 0, 0, 'rgba(20,35,31,.06)', 1], [0, 1, 3, 'rgba(62,48,28,.07)'], [0, 14, 34, 'rgba(62,48,28,.07)'], [0, 50, 120, 'rgba(62,48,28,.12)']],
+  studio: [[0, 0, 0, 'rgba(255,255,255,.08)', 1], [0, 2, 6, 'rgba(0,0,0,.35)'], [0, 18, 44, 'rgba(0,0,0,.32)'], [0, 60, 140, 'rgba(0,0,0,.45)']],
 };
 
 /** Pose of a keyframe that says nothing: in place, or centered in the frame of a stage scene. */
@@ -133,7 +133,7 @@ export function takePiece(d, layer, mode = layer.mode, shape = null, staged = fa
 
 const cropOf = (layer) => ({ top: 0, right: 0, bottom: 0, left: 0, ...layer.crop });
 const radiusOf = (layer, piece) => (layer.radius === undefined ? piece.radius : `${layer.radius}px`);
-const shadowOf = (layer, s) => (layer.shadow ? SHADOWS[layer.shadow].map(([x, y, blur, color]) => `${x / s}px ${y / s}px ${blur / s}px ${color}`).join(',') : '');
+const shadowOf = (layer, s) => (layer.shadow ? SHADOWS[layer.shadow].map(([x, y, blur, color, spread = 0]) => `${x / s}px ${y / s}px ${blur / s}px ${spread / s}px ${color}`).join(',') : '');
 /** Size of a piece once cropped. */
 function sizeOf(layer, piece) {
   const c = cropOf(layer);

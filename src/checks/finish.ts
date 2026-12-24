@@ -15,6 +15,7 @@ const DRIFT = 0.5;     // stage pixels per second below which nothing seems to m
 const FAST = 0.02;     // long sides per second above which a movement is a transition, not a drift
 const STEP = 0.1;      // seconds between two looks
 const SEEN = 0.5, FAINT = 0.1;
+const BREATH = 5;      // looks with an empty stage that already are a gap
 
 const round = (n: number) => Math.round(n * 1000) / 1000;
 const warning = (t: number, check: string, target: string, measured: string, threshold: string): Found =>
@@ -130,7 +131,7 @@ export function seenChecks(looks: Look[], intended: Record<string, string> = {})
   const finish = (key: string) => {
     const o = open.get(key)!;
     open.delete(key);
-    if (key.startsWith('brief:') && o.n < 2) return; // shorter than two looks: not seen
+    if (key.startsWith('brief:') && o.n < (key.startsWith('brief:none:') ? BREATH : 2)) return; // shorter than two looks: not seen; an empty stage, a breath between two shots
     if (o.last > o.from) o.found.checks[0].measured += `, until ${o.last.toFixed(1)} s`;
     out.push(o.found);
   };

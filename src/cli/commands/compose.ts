@@ -1,13 +1,15 @@
-// ekorin compose <route> [--force]: the initial composition of a route (doc 02, decisions of 2026-12-16).
+// ekorin compose <route> [--template <launch|spotlight|steps>] [--force]: the initial composition of a route (doc 02, decisions of 2026-12-16).
 // ekorin preview [--port n] and ekorin render --preview [--fps n] [--workers n] [--name x] share the
 // session: the app's dev server in target/ plus the Ekorin server in front of it.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { CliError, commit, findWorkspace, appDir, git, readSource, routeDir, type Io } from '../workspace.ts';
 import { validateSteps, type Steps } from '../steps.ts';
 import { composeTimeline, productScenes, validateTimeline, type Timeline } from '../../compose/timeline.ts';
-import { shapeFile } from '../../compose/layers.ts';
+import { STORY_TEMPLATES, composeStory, validateStory, type PieceSize, type Story, type StoryOptions, type StoryTemplate } from '../../compose/story.ts';
+import { shapeFile, type Layer } from '../../compose/layers.ts';
 import { applyAgentOps, opsFile, sinceAgent } from '../../studio/agent.ts';
 import { serialize } from '../../studio/core.ts';
 import { resolve } from 'node:path';
@@ -17,9 +19,10 @@ import { startCompositionServer } from '../../compose/server.ts';
 import { parseBrief, reopenDecision } from '../../brief/brief.ts';
 import { FORMATS, formatProblem, reframe } from '../../compose/reframe.ts';
 import { isApproved } from '../../simulator/hash.ts';
+import { ARGS } from '../../checks/run.ts';
 import { startDevServer, stopDevServer } from '../devserver.ts';
 import { renderComposition } from '../../render/render.ts';
-import { NO_FFMPEG, ffmpegAvailable } from '../../tools.ts';
+import { FFPROBE, NO_FFMPEG, chromium, ffmpegAvailable } from '../../tools.ts';
 import { mixAudio, validateAudio } from '../../render/audio.ts';
 import { licensedAudio } from './brief.ts';
 
@@ -63,9 +66,9 @@ export function loadSteps(ws: string, route: string): Steps {
   return steps;
 }
 
-export function compose(args: string[], io: Io): number {
+export function compose(args: string[], io: Io): number | Promise<number> {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: {
-    force: { type: 'boolean', default: false }, 'since-agent': { type: 'boolean', default: false }, json: { type: 'boolean', default: false },
+    force: { type: 'boolean', default: false }, 'since-agent': { type: 'boolean', default: false }, json: { type: 'boolean', default: false }, template: { type: 'string' },
   } });
   const route = positionals[0];
   const ws = findWorkspace(io.cwd);
@@ -96,17 +99,176 @@ export function compose(args: string[], io: Io): number {
   const file = join(dir, 'timeline.json');
   if (existsSync(file) && !values.force) throw new CliError('composition/timeline.json already exists; --force replaces it (editorial changes are lost)');
   const brief = parseBrief(readFileSync(join(ws, 'brief.md'), 'utf8')).data as Record<string, unknown> | null;
+  if (values.template !== undefined) return composeTemplate(ws, route, steps, values.template, brief ?? {}, io);
   let built;
   try { built = composeTimeline(route, steps, (brief ?? {}) as never); } catch (e) { throw new CliError((e as Error).message); }
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(file, serialize(built.timeline));
-  if (!existsSync(join(dir, 'index.html'))) writeFileSync(join(dir, 'index.html'), INDEX_HTML);
-  if (!existsSync(join(dir, 'styles.css'))) writeFileSync(join(dir, 'styles.css'), stylesCss((brief?.brand as { colors?: unknown } | undefined)?.colors));
+  writeComposition(ws, built.timeline, brief);
   commit(ws, `compose ${route}`);
   const t = built.timeline;
   io.log(`Composed ${route}: ${t.video.width}x${t.video.height} at ${t.video.fps} fps, ${t.video.duration} s, ${t.tracks.actions.length} actions`);
   for (const w of built.warnings) io.log(`warning: ${w}`);
   return 0;
+}
+
+function writeComposition(ws: string, timeline: Timeline, brief: Record<string, unknown> | null) {
+  const dir = join(ws, 'composition');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'timeline.json'), serialize(timeline));
+  if (!existsSync(join(dir, 'index.html'))) writeFileSync(join(dir, 'index.html'), INDEX_HTML);
+  if (!existsSync(join(dir, 'styles.css'))) writeFileSync(join(dir, 'styles.css'), stylesCss((brief?.brand as { colors?: unknown } | undefined)?.colors));
+}
+
+/** ekorin compose <route> --template <name>: composition/story.json becomes a film, its pieces measured in the app. */
+async function composeTemplate(ws: string, route: string, steps: Steps, template: string, brief: Record<string, any>, io: Io): Promise<number> {
+  if (!STORY_TEMPLATES.includes(template as StoryTemplate)) throw new CliError(`--template: one of ${STORY_TEMPLATES.join(', ')}`);
+  const storyFile = join(ws, 'composition', 'story.json'), file = join(ws, 'composition', 'timeline.json');
+  if (!existsSync(storyFile)) throw new CliError('missing composition/story.json');
+  let story: Story;
+  try { story = readJson<Story>(storyFile); } catch (e) { throw new CliError(`composition/story.json: ${(e as Error).message}`); }
+  const errors = validateStory(story, steps, template as StoryTemplate);
+  if (!errors.length && story.route !== route) errors.push(`route is ${story.route}, not ${route}`);
+  if (errors.length) throw new CliError(`invalid composition/story.json:\n- ${errors.join('\n- ')}`);
+  const size = (brief.video?.resolution ?? FORMATS[brief.video?.format]) as [number, number] | undefined;
+  if (!size) throw new CliError('video.format is not set in brief.md');
+  const [width, height] = size;
+  const area = safeArea({ platforms: brief.campaign?.platforms, safe_zone: brief.video?.safe_zone }, width, height);
+  const frame = { width, height, fps: brief.video?.fps ?? 30, area, box: safeBox(area, width, height) };
+  const options = storyOptions(ws, template as StoryTemplate, brief);
+  const before = existsSync(file) ? readFileSync(file) : null;
+  let built;
+  try {
+    const draft = composeStory(story, steps, frame, options).timeline;
+    writeComposition(ws, draft, brief);
+    built = composeStory(story, steps, { ...frame, ...await measure(ws, draft, (seen) => composeStory(story, steps, { ...frame, ...seen }, options).narrower) }, options);
+  } catch (e) {
+    if (before) writeFileSync(file, before); else rmSync(file, { force: true });
+    throw e;
+  }
+  writeComposition(ws, built.timeline, brief);
+  if (story.template !== template) writeFileSync(storyFile, `${JSON.stringify({ ...story, template }, null, 2)}\n`);
+  commit(ws, `compose ${route} with ${template}`);
+  const t = built.timeline;
+  io.log(`Composed ${route} with ${template}: ${width}x${height} at ${t.video.fps} fps, ${t.video.duration} s, ${story.moments.length} moments`);
+  if (brief.style?.cursor === 'visible' && brief.decisions?.['style.cursor'] === 'confirmed') built.warnings.push('style.cursor: a film of pieces shows no cursor');
+  for (const w of built.warnings) io.log(`warning: ${w}`);
+  return 0;
+}
+
+/** The fields of the brief a template follows. */
+function storyOptions(ws: string, template: StoryTemplate, brief: Record<string, any>): StoryOptions {
+  const { style = {}, brand = {}, audio = {}, video = {} } = brief, inside = (field: string, file: string | null) => {
+    if (file && !existsSync(join(ws, file))) throw new CliError(`${field}: ${file} not found in the workspace`);
+    return file?.replace(/\\/g, '/') || undefined;
+  };
+  const music = inside('audio.music', audio?.music), logo = inside('brand.logo', brand?.logo);
+  if (music && !licensedAudio(ws).has(music)) throw new CliError(`audio.music: ${music} has no row in audio/LICENSES.md (origin and license)`);
+  let seconds = 0;
+  if (music) {
+    if (!ffmpegAvailable()) throw new CliError(NO_FFMPEG);
+    seconds = Number(execFileSync(FFPROBE, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', join(ws, music)], { encoding: 'utf8' }));
+    if (!(seconds > 0)) throw new CliError(`audio.music: ${music} has no sound to play`);
+  }
+  return { template, pace: style?.pace ?? undefined, duration: video?.duration_s ?? undefined, captions: style?.captions ?? undefined, colors: brand?.colors ?? undefined, logo, cta: brand?.cta ?? undefined, ...(music && { music: { file: music, seconds } }) };
+}
+
+/** Runs in the page. What a piece of the app needs to stand alone: no empty end, a background, room around its content and round corners. */
+function standAlone([source, narrow]: readonly [string, number | undefined]) {
+  const el = (document.getElementById('projection') as HTMLIFrameElement).contentDocument!.querySelector(source) as HTMLElement, before = el.style.cssText;
+  if (narrow) el.style.cssText += `;transition:none!important;width:${narrow}px!important;min-width:0!important;max-width:none!important;flex:none!important;box-sizing:border-box!important`;
+  const r = el.getBoundingClientRect(), k = r.width / el.offsetWidth, doc = el.ownerDocument;
+  const style = (e: Element) => doc.defaultView!.getComputedStyle(e);
+  const clear = (e: Element) => /^(transparent|rgba\(.*, 0\))$/.test(style(e).backgroundColor) && style(e).backgroundImage === 'none';
+  const range = doc.createRange(), walk = doc.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  range.selectNodeContents(el);
+  // The range gives the texts, but not every box around them.
+  const ends = [...range.getClientRects(), ...[...el.querySelectorAll('*')].map((e) => e.getBoundingClientRect())].filter((x) => x.width / k > 2 && x.height / k > 2);
+  let text = Infinity;
+  while (walk.nextNode()) {
+    const e = walk.currentNode.parentElement!;
+    if (walk.currentNode.textContent!.trim() && e.offsetWidth > 2 && e.offsetHeight > 2) text = Math.min(text, parseFloat(style(e).fontSize));
+  }
+  const side = ends.length ? Math.max(0, (Math.min(...ends.map((x) => x.left)) - r.left) / k) : 0, rest = ends.length ? Math.floor((r.bottom - Math.max(...ends.map((x) => x.bottom))) / k - side) : 0;
+  // A drawer as tall as the window ends in nothing: under its content it keeps the room it has beside it.
+  const bottom = rest * k > r.height * 0.1 ? rest : 0, room = clear(el) && side < 16 ? 24 : 0;
+  let behind: Element | null = el;
+  while (behind && clear(behind)) behind = behind.parentElement;
+  // Without a background of its own, a piece ends where its content does.
+  const right = room && ends.length ? Math.max(0, Math.floor((r.right - Math.max(...ends.map((x) => x.right))) / k)) : 0;
+  const crop = room ? { top: -room, right: right - room, bottom: bottom - room, left: -room } : bottom ? { bottom } : undefined;
+  const own: Pick<Layer, 'crop' | 'background' | 'radius'> = {
+    ...(crop && { crop }), ...(clear(el) && { background: behind ? style(behind).backgroundColor : '#ffffff' }), ...(parseFloat(style(el).borderTopLeftRadius) === 0 && { radius: 14 }),
+  };
+  const spill = narrow && ends.length ? Math.max(0, Math.ceil((Math.max(...ends.map((x) => x.right)) - r.right) / k + side)) : 0;
+  // A small piece whose words break: how wide it is when they do not.
+  let whole = 0;
+  if (!narrow && el.offsetWidth < 160) {
+    const now = el.offsetWidth;
+    el.style.cssText += ';transition:none!important;width:max-content!important;max-width:none!important';
+    if (el.offsetWidth > now + 1) whole = Math.min(200, el.offsetWidth + 1);
+  }
+  el.style.cssText = before;
+  // Its largest picture, if it takes at least a quarter of the piece: from the center of the piece once cut.
+  const area = (x: DOMRect) => x.width * x.height, c = { top: 0, right: 0, bottom: 0, left: 0, ...crop };
+  const large = [...el.querySelectorAll('img,picture,canvas,video')].map((e) => e.getBoundingClientRect()).sort((a, b) => area(b) - area(a))[0];
+  const picture = large && area(large) >= area(r) / 4 ? { x: (large.left + large.right - r.left - r.right) / 2 / k - (c.left - c.right) / 2, y: (large.top + large.bottom - r.top - r.bottom) / 2 / k - (c.top - c.bottom) / 2 } : null;
+  return { own, spill, picture, whole, text: Number.isFinite(text) ? text : 0 };
+}
+
+/** The width of each title, and each piece at scale 1, looked at in the app once it has settled; again, narrower, those whose texts would be too small. */
+type Seen = { sizes: Record<string, PieceSize>; titles: Record<string, number> };
+async function measure(ws: string, draft: Timeline, narrower: (seen: Seen) => Record<string, number>): Promise<Seen> {
+  return session(ws, undefined, async (url) => {
+    const browser = await chromium.launch({ args: ARGS });
+    try {
+      const page = await browser.newPage({ viewport: { width: draft.video.width, height: draft.video.height }, deviceScaleFactor: 1 });
+      await page.goto(url);
+      await page.waitForFunction(() => (window as any).__ekc, null, { timeout: 60_000 });
+      await page.evaluate(() => (window as any).__ekc.init);
+      const sizes: Seen['sizes'] = {}, titles: Seen['titles'] = {};
+      const look = async (l: Layer) => {
+        const at = (l.morph?.end ?? l.keyframes[1].t) - 0.05;
+        // The app acts on it in sight: it needs room for both states. A later piece of a group comes after the action, if it was not there before.
+        const act = draft.tracks.actions.find((a) => a.t > at && a.t < (l.hold ?? Infinity)), first = draft.tracks.layers!.find((x) => x.id === l.id.replace(/^(moment-\d+)-\d+$/, '$1'))!;
+        const past = first.id !== l.id && draft.tracks.actions.find((a) => a.t > (first.morph?.end ?? first.keyframes[1].t) - 0.05 && a.t < at), there = !!past && await isThere(l, past.t - 0.05);
+        const spill = await lookAt(l, there ? past.t - 0.05 : at);
+        if (!act && !there) return spill;
+        const was = sizes[l.id], more = await lookAt(l, act ? act.t + (act.type ?? 0) + 0.3 : at), is = sizes[l.id];
+        const k = draft.projection.scale, end = (s: PieceSize) => s.crop?.bottom ?? 0, bottom = Math.min(end(was), end(is)), tall = Math.max(was.h + end(was) * k, is.h + end(is) * k) - bottom * k;
+        const { crop: _crop, ...rest } = is, crop = { ...is.crop, bottom }, whole = Math.max(was.whole ?? 0, is.whole ?? 0);
+        sizes[l.id] = { ...rest, ...((is.crop || bottom) && { crop }), ...(whole && { whole }), ...(there && { there }), w: Math.max(was.w, is.w), h: tall, text: Math.min(was.text || Infinity, is.text || Infinity) };
+        if (sizes[l.id].text === Infinity) sizes[l.id].text = 0;
+        return Math.max(spill, more);
+      };
+      const isThere = (l: Layer, at: number) => page.evaluate(async ([source, t]) => {
+        await (window as any).__ekc.seek(t);
+        const el = (document.getElementById('projection') as HTMLIFrameElement).contentDocument!.querySelector(source) as HTMLElement | null;
+        return !!el?.offsetWidth && !!el.offsetHeight;
+      }, [l.source!, at] as const);
+      const lookAt = async (l: Layer, at: number) => {
+        const box = await page.evaluate(async ([id, t]) => { const k = (window as any).__ekc; await k.seek(t); return k.layerBox(id); }, [l.id, at] as const);
+        if (!box?.w || !box.h) throw new CliError(`${l.id}: ${l.source} is not in the app at that moment: after its step or, with plays, just before it`);
+        const { own, text, spill, picture, whole } = await page.evaluate(standAlone, [l.source!, l.width] as const), c = own.crop ?? {}, k = draft.projection.scale;
+        sizes[l.id] = { w: box.w - ((c.left ?? 0) + (c.right ?? 0)) * k, h: box.h - ((c.top ?? 0) + (c.bottom ?? 0)) * k, text: text * k, ...(whole && { whole }), ...(picture && { picture: { x: picture.x * k, y: picture.y * k } }), ...own, ...(l.width && { width: l.width }) };
+        return spill;
+      };
+      for (const l of draft.tracks.layers!) await look(l);
+      // Each title at its own time: with plays it comes after its piece.
+      for (const c of draft.tracks.captions.filter((x) => x.id.startsWith('moment-')))
+        titles[c.id] = await page.evaluate(async ([id, t]) => { const k = (window as any).__ekc; await k.seek(t); return k.captionBox(id)?.w ?? 0; }, [c.id, (c.start + c.end) / 2] as const);
+      const widths = narrower({ sizes, titles });
+      let again = draft.tracks.layers!.filter((l) => widths[l.id]).map((l) => ({ ...l, width: widths[l.id] }));
+      // Again when something in the piece does not get that narrow.
+      for (let n = 0; n < 4 && again.length; n++) {
+        const layers = draft.tracks.layers!.map((l) => again.find((x) => x.id === l.id) ?? l);
+        await page.evaluate((t) => (window as any).__ekc.update(t), { ...draft, tracks: { ...draft.tracks, layers } });
+        const wider: Layer[] = [];
+        for (const l of again) { const spill = await look(l); if (spill) wider.push({ ...l, width: l.width! + spill }); }
+        draft = { ...draft, tracks: { ...draft.tracks, layers } };
+        again = wider;
+      }
+      return { sizes, titles };
+    } finally { await browser.close(); }
+  });
 }
 
 const videoOf = (ws: string) => ((parseBrief(readFileSync(join(ws, 'brief.md'), 'utf8')).data as { video?: { format?: unknown; resolution?: unknown } } | null)?.video ?? {});
@@ -200,6 +362,7 @@ export function compositionErrors(ws: string, timeline: Timeline, routes: Record
     duration: timeline.video.duration, exists: (p) => existsSync(join(ws, p)), licensed: licensedAudio(ws),
   })];
   for (const f of timeline.video.fonts ?? []) if (!existsSync(join(ws, f.src))) errors.push(`video.fonts: ${f.src} does not exist`);
+  for (const c of timeline.tracks.captions) if (c.image && !existsSync(join(ws, c.image))) errors.push(`${c.id}: ${c.image} does not exist`);
   for (const l of timeline.tracks.layers ?? []) if (l.mode === 'shape' && !existsSync(join(ws, shapeFile(l.id)))) errors.push(`${l.id}: missing ${shapeFile(l.id)} (ekorin layer convert ${l.id})`);
   for (const s of timeline.scenes.filter((s) => s.kind === 'free')) {
     const f = join(ws, sceneFile(s.id));

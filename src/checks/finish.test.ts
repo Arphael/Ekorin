@@ -74,8 +74,9 @@ test('text-cut: by the edge of its piece or by another piece, not when hidden wh
 
 test('transition: nothing legible, two faded pieces crossing, a text twice, two texts at once, an empty piece', () => {
   const faint = piece({ opacity: 0.3 });
-  assert.deepEqual(seen(look(1, [faint]), look(1.1, [faint])), ['transition scene s']);
-  assert.deepEqual(seen(look(1, [faint])), [], 'a single frame is not seen');
+  const empty = (n: number) => seen(...Array.from({ length: n }, (_, i) => look(1 + i / 10, [faint])));
+  assert.deepEqual(empty(5), ['transition scene s']);
+  assert.deepEqual(empty(4), [], 'a breath between two shots');
   assert.deepEqual(seen(look(1, [faint], [{ id: 'ttl', opacity: 1 }]), look(1.1, [faint], [{ id: 'ttl', opacity: 1 }])), []);
   assert.deepEqual(seen(look(1, [faint], [], null), look(1.1, [faint], [], null)), [], 'only in stage scenes');
   const shown = [{ id: 'ttl', opacity: 1 }];

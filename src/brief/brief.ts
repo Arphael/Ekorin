@@ -1,5 +1,5 @@
-// brief.md (handoff §10): YAML front matter validated by the CLI, Markdown body kept as is.
-// Every render-affecting field needs a decision; a missing one counts as pending (§9.6 blocks the render).
+// brief.md: YAML front matter validated by the CLI, Markdown body kept as is.
+// Every render-affecting field needs a decision; a missing one counts as pending and blocks the cut.
 import { parse, parseDocument } from 'yaml';
 
 export interface Brief { data: unknown; body: string; yamlError?: string; hasFrontMatter: boolean }
@@ -20,7 +20,7 @@ export function parseBrief(text: string): Brief {
 
 type Check = (v: unknown) => string | null; // returns the expected shape on failure
 const NAME = /^[a-z0-9][a-z0-9-]*$/;
-const PLATFORMS = ['tiktok', 'reels', 'shorts', 'youtube', 'instagram-feed', 'linkedin', 'x'];
+export const PLATFORMS = ['tiktok', 'reels', 'shorts', 'youtube', 'instagram-feed', 'linkedin', 'x'];
 const FORMATS: Record<string, [number, number]> = { '9:16': [9, 16], '16:9': [16, 9], '1:1': [1, 1], '4:5': [4, 5] };
 
 const str: Check = (v) => (typeof v === 'string' && v.trim() ? null : 'a non-empty string');
@@ -124,7 +124,7 @@ export function validateBrief(brief: Brief, ctx: BriefContext): BriefResult {
 }
 
 /** Fields of the front matter set to new values. Comments and body survive. */
-function setInBrief(text: string, values: [string[], string][]): string {
+export function setInBrief(text: string, values: [string[], unknown][]): string {
   const m = text.match(FRONT);
   if (!m) return text;
   const doc = parseDocument(m[1]);
@@ -133,7 +133,7 @@ function setInBrief(text: string, values: [string[], string][]): string {
   return `---\n${doc.toString().trimEnd()}\n---\n${text.slice(m[0].length)}`;
 }
 
-/** handoff §8.4: keep the requested ref and resolved commit in the brief. */
+/** Keeps the requested ref and resolved commit in the brief. */
 export const setSourceInBrief = (text: string, source: { repo: string; ref: string; commit: string }) =>
   setInBrief(text, Object.entries(source).map(([k, v]) => [['source', k], v]));
 

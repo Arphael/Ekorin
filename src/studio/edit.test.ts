@@ -230,10 +230,10 @@ test('titleStyleOps: the four sizes of a film, without moving the title nor its 
   });
   assert.ok(sizes[2] >= sizes[0] && sizes[0] > sizes[1] && sizes[1] > sizes[3], sizes.join());
   assert.equal(styleOfTitle(t, at), null);
-  const said = { ...at, tracking: -0.04, drift: 0.012, motion: undefined, weight: undefined };
-  assert.equal(styleOfTitle(t, { ...said, size: 0.098 }), 'moment', 'what it does not say is the default');
+  const said = { ...at, tracking: -0.03, drift: 0.012, motion: undefined, weight: 500 };
+  assert.equal(styleOfTitle(t, { ...said, size: 0.096 }), 'moment', 'what it does not say is the default');
   const wide = { ...t, video: { ...t.video, width: 1920, height: 1080 } };
-  assert.deepEqual([styleOfTitle(wide, { ...said, size: 0.117 }), styleOfTitle(t, { ...said, size: 0.117 })], ['moment', null], 'a wide frame has its own sizes');
+  assert.deepEqual([styleOfTitle(wide, { ...said, size: 0.09 }), styleOfTitle(t, { ...said, size: 0.09 })], ['moment', null], 'a wide frame has its own sizes');
   const brand = run(t, titleStyleOps(t, 'cap-01', 'brand')).tracks.captions[0];
   assert.equal(brand.exit, 0, 'the brand stays to the end');
   // Going in and out leaves time to read a short one.

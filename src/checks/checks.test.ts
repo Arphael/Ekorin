@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseColor, contrastRatio, sampledContrast, safeArea, safeBox, insideArea, keyframesOf, evaluateItem, nextVersion, occlusions, captionClashes, timingChecks, SAFE_PRESETS, type Measured } from './checks.ts';
+import { parseColor, contrastRatio, sampledContrast, safeArea, safeBox, insideArea, keyframesOf, evaluateItem, scrolls, nextVersion, occlusions, captionClashes, timingChecks, SAFE_PRESETS, type Measured } from './checks.ts';
 import { composeTimeline } from '../compose/timeline.ts';
 import type { Layer } from '../compose/layers.ts';
 import type { Steps } from '../cli/steps.ts';
@@ -87,6 +87,14 @@ test('keyframes: scene start, each action on its target and with its verified re
 const caption = { kind: 'caption' as const, id: 'cap-1', exists: true, rect: { x: 100, y: 1500, w: 800, h: 100 },
   fontPx: 50, cssFontPx: 50, bold: true, color: 'rgb(255, 255, 255)', overflow: false };
 const area = { left: 50, top: 200, right: 1030, bottom: 1700, exclude: [], preset: 'tiktok', sources: [] };
+
+test('a text that goes by inside a piece that scrolls may leave the safe area or the frame, and it is said', () => {
+  const low = { ...caption, kind: 'layer' as const, rect: { x: 100, y: 1880, w: 300, h: 60 }, overflow: true }, ctx = { area, width: 1080, height: 1920, background: Array(10).fill([20, 20, 20]) as [number, number, number][] };
+  const of = (passing: boolean) => Object.fromEntries(evaluateItem(low, { ...ctx, passing }).map((c) => [c.check, c.result]));
+  assert.deepEqual([of(false)['safe-zone'], of(false).clipping], ['fail', 'fail']);
+  assert.deepEqual([of(true)['safe-zone'], of(true).clipping, of(true).overflow], ['intended', 'intended', 'fail']);
+  assert.ok(scrolls({ keyframes: [{ t: 0 }, { t: 1, scroll: 20 }] } as never) && !scrolls({ keyframes: [{ t: 0, scroll: 20 }, { t: 1, scroll: 20 }] } as never));
+});
 
 test('evaluateItem passes a good caption and names each failure', () => {
   const ok = evaluateItem(caption, { area, width: 1080, height: 1920, background: Array(10).fill([20, 20, 20]) });

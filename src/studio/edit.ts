@@ -175,8 +175,8 @@ export const transitionOps = (id: string, seconds: number | undefined): Op[] =>
 export type Look = 'dark' | 'light';
 /** The premium backgrounds: graphite with a blue studio light, warm white with a green one. */
 export const LOOKS: Record<Look, { background: string; light: string; shadow: 'studio' | 'soft' }> = {
-  dark: { background: 'radial-gradient(80% 85% at 50% -10%, #343841, transparent 70%), linear-gradient(#1b1d22, #0e0f12)', light: 'rgba(92,128,255,.32)', shadow: 'studio' },
-  light: { background: 'radial-gradient(110% 55% at 50% 0%, #fffefb, transparent 75%), linear-gradient(#faf7f1, #f0ebe1)', light: 'rgba(15,92,77,.14)', shadow: 'soft' },
+  dark: { background: 'radial-gradient(80% 85% at 50% -10%, #343841, transparent 70%), linear-gradient(#1b1d22, #0e0f12)', light: 'rgba(92,128,255,.24)', shadow: 'studio' },
+  light: { background: 'radial-gradient(110% 55% at 50% 0%, #fffefb, transparent 75%), linear-gradient(#faf7f1, #f0ebe1)', light: 'rgba(255,255,255,.85)', shadow: 'soft' },
 };
 const sceneAt = (tl: Timeline, t: number) => tl.scenes.find((s) => t >= s.start && t < s.end);
 /** Light or dark by the first color of the background, so it also holds for an edited one. */
@@ -228,13 +228,13 @@ export function titleOps(tl: Timeline, id: string, on: boolean, box?: Parameters
 export type TitleStyle = 'opening' | 'moment' | 'brand' | 'call';
 /** The titles of a film: how it opens, what each moment says, the brand that closes it and its call. The brand is the largest. */
 export const TITLE_STYLES: Record<TitleStyle, Required<Pick<Caption, 'size' | 'weight' | 'tracking' | 'drift' | 'motion' | 'enter' | 'exit'>>> = {
-  opening: { size: 0.137, weight: 600, tracking: -0.04, drift: 0.012, motion: 'fade', enter: 1.4, exit: 0.8 },
-  moment: { size: 0.117, weight: 600, tracking: -0.04, drift: 0.012, motion: 'rise', enter: 1.1, exit: 0.7 },
-  brand: { size: 0.148, weight: 600, tracking: -0.04, drift: 0.012, motion: 'fade', enter: 1.4, exit: 0 },
-  call: { size: 0.045, weight: 400, tracking: -0.005, drift: 0.006, motion: 'fade', enter: 1.4, exit: 0 },
+  opening: { size: 0.115, weight: 500, tracking: -0.035, drift: 0.012, motion: 'fade', enter: 1.4, exit: 0.8 },
+  moment: { size: 0.09, weight: 500, tracking: -0.03, drift: 0.012, motion: 'rise', enter: 1.3, exit: 0.7 },
+  brand: { size: 0.125, weight: 500, tracking: -0.035, drift: 0.012, motion: 'fade', enter: 1.4, exit: 0 },
+  call: { size: 0.045, weight: 400, tracking: 0, drift: 0.006, motion: 'fade', enter: 1.4, exit: 0 },
 };
 /** Shares of the short side for a tall frame, where a line has less room. */
-const TALL: Record<TitleStyle, number> = { opening: 0.139, moment: 0.098, brand: 0.139, call: 0.048 };
+export const TALL: Record<TitleStyle, number> = { opening: 0.13, moment: 0.096, brand: 0.145, call: 0.05 };
 const titleStyle = (tl: Timeline, s: TitleStyle) => (tl.video.height > tl.video.width ? { ...TITLE_STYLES[s], size: TALL[s] } : TITLE_STYLES[s]);
 /** The style a title has, by its looks and whether it stays to the end, or null when it was changed by hand. */
 export const styleOfTitle = (tl: Timeline, c: Caption): TitleStyle | null => (Object.keys(TITLE_STYLES) as TitleStyle[]).find((name) => {
@@ -248,7 +248,7 @@ export function titleStyleOps(tl: Timeline, id: string, style: TitleStyle): Op[]
 }
 
 /** A second to look at each title, in film order: halfway through the time it is whole. */
-export const moments = (tl: Timeline): { id: string; text: string; t: number }[] => tl.tracks.captions.filter((c) => c.style === 'title').sort((a, b) => a.start - b.start)
+export const moments = (tl: Timeline): { id: string; text: string; t: number }[] => tl.tracks.captions.filter((c) => c.style === 'title' && !c.image).sort((a, b) => a.start - b.start)
   .map((c) => ({ id: c.id, text: c.text, t: Math.round(Math.round(((c.start + (c.enter ?? 0) + c.end - (c.exit ?? 0)) / 2) * tl.video.fps) / tl.video.fps * 1e6) / 1e6 }));
 
 // ---------- pieces ----------

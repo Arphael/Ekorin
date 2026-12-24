@@ -16,6 +16,7 @@ Status: development, on Windows. Needs Node 24 or later and Git; `npm run setup`
 | `ekorin contract approve <route>` | Approves by content hash of contract plus seed (doc 04 §6). |
 | `ekorin verify <route>` | Needs an approved contract and `routes/<route>/steps.json`. Starts the dev server in `target/`, opens Chromium, answers `/api` from the simulator and runs the steps. Writes `routes/<route>/evidence/verify.json` (`simulated: true`) and one screenshot per step, then commits. Exit code 1 when a step or the simulator fails. |
 | `ekorin compose <route> [--force]` | Writes `composition/timeline.json` (doc 02 §12) from the route's steps and the brief (format, resolution, fps, duration), plus `index.html` and `styles.css` (caption colors from `brand.colors`) when missing. Refuses to replace an existing timeline without `--force`. |
+| `ekorin compose <route> --template <launch\|spotlight\|steps> [--force]` | Makes a finished film from `composition/story.json`. Opens the app, measures each piece and places it with its title inside the safe area. See [Stories and templates](#stories-and-templates). |
 | `ekorin compose reframe` | After `video.format` changes in the brief, takes the timeline to the new frame: scenes, times, texts and actions stay, the camera goes back to the whole app, pieces keep their share of the frame and shrink to fit. Lists what to frame again and leaves `style.camera` pending, which blocks `cut`. Until it runs, `preview`, `studio`, `render`, `check` and `cut` refuse. Needs a committed timeline. |
 | `ekorin scene new <intro\|text\|outro> <id>` | Writes `composition/scenes/<id>.html` from a template filled from the brief, with its content inside the safe area of the brief's platforms once there is a timeline; add `{ "id", "kind": "free", "start", "end" }` to the timeline's `scenes` to show it. Rules: doc 02 §15. |
 | `ekorin layer convert <id>` | Converts a `live` layer of `tracks.layers` to editable shapes in `composition/shapes/<id>.json`, only if they match the element (SSIM >= 0.99). Text and image edits then need `evidence` or `confirmed` on the layer before a cut. Doc 02 §16. |
@@ -27,8 +28,43 @@ Status: development, on Windows. Needs Node 24 or later and Git; `npm run setup`
 | `ekorin check` | Runs the doc 02 §7 checks (present, overflow, clipping, safe zone, minimum size, contrast) on the composition's keyframes, including the texts of layers at rest. Exit 1 if any fails; occlusion by a layer is listed as a warning (or `intended` with the layer's `overlap`) and never fails. A title crossing other text fails; captions over pieces, abrupt movements, texts too short to read and claims shown before their `proof` are warnings (doc 02 §17), and so is what spoils the finish: hurried or still pieces, cut texts, unclear changes, long stretches without a title and a small closing title (doc 02 §18). |
 | `ekorin cut [--workers <n>]` | Versioned cut `film/vNNN/` (`film.mp4` with the mixed `audio` track, `frames.sha256`, `keyframes/`, `report.json`, `storyboard.md`, `source/`). Refuses when the brief has errors or pending render decisions, a route's evidence is missing, failed or stale (source commit or contract changed), an important caption has no evidence, or any check fails. Never overwrites a cut; updates `film/versions.json` and commits `cut vNNN`. |
 | `ekorin history` | Adds to `HISTORY.md` the cuts it does not describe yet: date and what changed since the one before. `ekorin cut` does it too. |
+| `ekorin kit` | Campaign pieces of the last cut, in `film/vNNN/kit/`: `cover.png`, a still per moment, subtitles (`captions.srt`, `captions.vtt`), `loop.mp4` (6 to 8 s, without sound) and `copy.md`. See [Campaign pieces](#campaign-pieces). |
+| `ekorin variant <film> --format <9:16\|16:9\|1:1\|4:5> [--platforms <a,b>] [--template <name>]` | A new film next to this one, from the same story in another frame: composed again in the app, not cropped. Copies the installed app. What was changed by hand in the composition does not come along. Leaves the format pending in its brief. For a film without a story, use `compose reframe`. |
+| `ekorin skill install <claude\|codex> [--project <folder>] [--force]` | Copies `skill/ekorin/` to `.claude/skills/` or `.agents/skills/`, in your user folder or in the one given. Run it again after updating or moving Ekorin. A copy with changes of yours is kept unless `--force`. |
 | `ekorin pack` | Zip of the film with its last cut, in `projects/<project>/<project>-<film>-vNNN.zip`. Needs a cut. Warns if the composition has changed since. See [Films and their zip](#films-and-their-zip). |
 | `ekorin examples export <name> <dir> [--route a\|b\|c\|all]` | Exports an example app as a git repo with its route branches and tags (doc 01 §4). |
+
+## Stories and templates
+
+`composition/story.json` says what the film tells, without coordinates:
+
+```json
+{
+  "format": "ekorin.story/1",
+  "route": "route-a",
+  "look": "dark",
+  "opening": { "title": "Your kit,\nconsidered.", "piece": "testid=gear-g-001" },
+  "moments": [
+    { "title": "Find it.", "after": "search-lens", "piece": "testid=gear-g-007" },
+    { "title": "Choose it.", "after": "otterlens-two", "piece": ".drawer-actions", "plays": true }
+  ],
+  "closing": { "title": "Gear Catalog", "call": "Plan your next shoot" }
+}
+```
+
+`after` is a step of the route, and `piece` an element that is on screen after it, or a list of up to three. With `plays`, the last action happens in sight. The other fields, and how to choose the pieces, are in [skill/ekorin/references/story.md](../skill/ekorin/references/story.md).
+
+| Template | For | Moments |
+| --- | --- | --- |
+| `launch` | Presenting a product | 2 to 5 |
+| `spotlight` | One feature, 12 to 20 s | 1 or 2 |
+| `steps` | A short tutorial with numbered titles | 2 to 5 |
+
+A template needs `video.format` in `brief.md` (`9:16`, `16:9`, `1:1` or `4:5`). Of the rest of the brief, it follows `campaign.platforms` for the safe area, `style.pace`, `style.captions`, `video.duration_s`, `brand.colors`, `brand.logo`, `brand.cta` and `audio.music`. It warns of what it could not do, such as a text that would be too small. `--force` replaces the timeline, with what was edited in Studio.
+
+## Campaign pieces
+
+The first `ekorin kit` leaves `copy.md` in the film's folder, with a section for each network of `campaign.platforms`. Once written, `ekorin kit` again checks it and puts it in the kit. It refuses a text over the network's published limits, a film whose length the network does not accept, and a claim about the product that does not name a verified step of that cut. `ekorin pack` includes the kit.
 
 ## Films and their zip
 

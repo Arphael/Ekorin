@@ -163,7 +163,7 @@ test('studio: piece panel, drift, turn into, title styles, moments and light, ea
     await select('A week that fits.');
     await field('Style').selectOption('brand');
     const { size, tracking, exit, color, x } = (await save()).tracks.captions[0];
-    assert.deepEqual([size, tracking, exit, color, x], [0.139, -0.04, 0, '#f4f5f7', 0.12]);
+    assert.deepEqual([size, tracking, exit, color, x], [0.145, -0.035, 0, '#f4f5f7', 0.12]);
     await until(async () => (await still.count()) === 0, 'the title drifts now');
     mkdirSync(join(ws, 'style'), { recursive: true });
     writeFileSync(join(ws, 'style', 'ttl-01.png'), Buffer.from(PIXEL, 'base64'));

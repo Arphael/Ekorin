@@ -190,7 +190,7 @@ test('hold, morph and transition: the same frames forward, backward and with any
     assert.equal(await app.locator('[data-ek-morph]').count(), 0);
     assert.deepEqual(await ekc(page, 'layerBox("total")'), { x: 320, y: 60, w: 240, h: 240 });
 
-    assert.match(await app.locator('[data-ek-layer="total"]').evaluate((e) => (e as HTMLElement).style.boxShadow), /0px 10px 22.5px/, '40 and 90 stage pixels, at zoom 2 and scale 2');
+    assert.match(await app.locator('[data-ek-layer="total"]').evaluate((e) => (e as HTMLElement).style.boxShadow), /0px 12.5px 30px/, '50 and 120 stage pixels, at zoom 2 and scale 2');
 
     // A shorter piece: once it is in, nothing of the taller one shows under it. A fade comes in little by little.
     const change = (o: object) => page.evaluate(async (set) => {

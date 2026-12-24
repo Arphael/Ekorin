@@ -13,6 +13,7 @@ html, body { margin: 0; overflow: hidden; background: #0d1117; }
 /* Titles (style "title"): no box; position, size, color and motion come from the timeline. */
 .caption.title { right: auto; bottom: auto; width: max-content; padding: 0; border-radius: 0; background: none; white-space: pre-line;
   font-family: var(--title-font, 'Ekorin Inter'), 'Ekorin Inter', sans-serif; line-height: 1.05; letter-spacing: -0.045em; }
+.caption.title img { display: block; height: 1em; width: auto; }
 .backdrop { position: absolute; inset: 0; overflow: hidden; }
 .backdrop > * { position: absolute; left: 0; top: 0; pointer-events: none; }
 #controls { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 12px; align-items: center;
