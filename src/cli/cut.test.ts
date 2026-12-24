@@ -1,4 +1,4 @@
-// ekorin check + ekorin cut on gear route A (doc 02 §7, handoff §9): blockers first, then a failing
+// ekorin check + ekorin cut on gear route A (doc 02 §7): blockers first, then a failing
 // check that must not create a cut, then a passing cut v001. Then doc 03 §6 (E2E 12.4): Studio saves an
 // edit, the agent adds a change that does not conflict (and is refused one that does), and cut v002 has both.
 import { test, after } from 'node:test';
@@ -229,10 +229,10 @@ test('E2E 12.4: Studio and the agent edit the same film, cut v002 has both edits
   assert.deepEqual(cut.tracks.captions.map((x: { id: string; text: string }) => [x.id, x.text]), [['cap-01', 'Find any lens in one second'], ['cap-02', 'Six lenses, found']]);
   assert.deepEqual(cut.tracks.camera.find((k: { id: string }) => k.id === 'cam-02'), { id: 'cam-02', t: 1.5, x: 0.5, y: 0.45, zoom: 1, ease: 'inOutCubic' });
   assert.equal(JSON.parse(readFileSync(join(ws, 'film', 'versions.json'), 'utf8')).latestVerified, 'v002');
-  // Ekorin's Git would take the last cut, with its MP4 and no captures, and the story of both.
-  const seen = execFileSync('git', ['-C', ws, 'ls-files', '-o', '--exclude-standard'], { encoding: 'utf8' }).trim().split('\n');
-  assert.deepEqual([...new Set(seen.filter((f) => f.startsWith('film/')).map((f) => f.split('/').slice(0, 3).join('/')))].sort(),
-    ['film/v002/film.mp4', 'film/v002/frames.sha256', 'film/v002/report.json', 'film/v002/source', 'film/v002/storyboard.md', 'film/versions.json']);
-  assert.ok(!seen.some((f) => /^(target|\.history)\//.test(f)));
+  // The film is ready to deliver, with the story of both cuts.
+  const packed = await cli('pack');
+  assert.equal(packed.code, 0, packed.out + packed.err);
+  assert.match(packed.out, /-v002\.zip/);
+  assert.doesNotMatch(packed.out, /changed since/);
   assert.match(readFileSync(join(ws, 'HISTORY.md'), 'utf8'), /## v001 [\s\S]*## v002 [\s\S]*- studio: [\s\S]*- agent: add cap-02/);
 });

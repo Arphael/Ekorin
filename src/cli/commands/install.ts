@@ -1,4 +1,4 @@
-// handoff §4.3: install the extraction's dependencies inside target/. This runs the repository's
+// ekorin install: the extraction's dependencies inside target/. This runs the repository's
 // install scripts, which is why the agent asks for approval before calling it (--ignore-scripts skips them).
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';

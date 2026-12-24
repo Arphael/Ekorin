@@ -1,7 +1,6 @@
 import { cpSync, existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { writeProjectIgnore } from '../project.ts';
 import { CliError, projectOf, startHistory, type Io } from '../workspace.ts';
 
 const TEMPLATE = resolve(import.meta.dirname, '..', '..', '..', 'templates', 'workspace');
@@ -25,10 +24,9 @@ export function init(args: string[], io: Io): number {
   writeFileSync(brief, readFileSync(brief, 'utf8').replaceAll('{{project}}', project));
 
   if (projectOf(dir)) {
-    // Which cuts' MP4s Ekorin's Git takes is for the project's .gitignore; this one would overrule it.
+    // The local history has its own rule for the MP4s (startHistory).
     const ignore = join(dir, '.gitignore');
     writeFileSync(ignore, readFileSync(ignore, 'utf8').replace(/# Cut MP4s.*\r?\n.*\.mp4\r?\n/, ''));
-    writeProjectIgnore(dir);
   }
   startHistory(dir, `init ${project}`);
   io.log(`Workspace ready: ${dir}\nIts history is local: no remote, and Ekorin never pushes.`);

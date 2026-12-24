@@ -156,8 +156,8 @@ test('studio: edit a caption live, save as studio, camera key by dragging, undo,
     await page.keyboard.press('Control+s');
     await page.locator('.status', { hasText: 'Saved' }).waitFor({ timeout: 10_000 });
     await page.getByRole('button', { name: 'Convert to shape' }).click();
-    await page.locator('.notice', { hasText: 'layer lay-01' }).waitFor({ timeout: 90_000 });
-    assert.match(await page.locator('.notice').innerText(), /is now a shape/);
+    // The conversion's commit may be announced first, as a change by the agent.
+    await page.locator('.notice', { hasText: 'is now a shape' }).waitFor({ timeout: 90_000 });
     const text = page.locator('.shapes input[type=text]').first();
     await text.waitFor({ timeout: 10_000 });
     await text.fill('Edited');

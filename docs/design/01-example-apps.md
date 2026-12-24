@@ -1,6 +1,6 @@
 # Design 01 · Example apps
 
-Status: **approved** (decisions resolved on 2026-12-16). References: handoff sections 5, 9.1, 11 and 12.
+Status: **approved** (decisions resolved on 2026-12-16).
 
 ## 0. Shared principles
 

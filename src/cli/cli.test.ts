@@ -53,7 +53,7 @@ test('brief check: a new workspace is valid with every render decision pending',
   assert.match(bad.out, /video.fps/);
   assert.match(bad.out, /audio.music is confirmed but empty/);
 
-  // Audio is licensed by a row in audio/LICENSES.md (handoff §9.5).
+  // Audio is licensed by a row in audio/LICENSES.md.
   writeFileSync(brief, readFileSync(brief, 'utf8').replace('  fps: 29', '  fps: 30').replace('  music: null', '  music: audio/track.mp3'));
   writeFileSync(join(dir, 'audio', 'track.mp3'), '');
   assert.match((await cli(dir, 'brief', 'check')).out, /no row in audio\/LICENSES.md/);

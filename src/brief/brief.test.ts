@@ -54,7 +54,7 @@ const ctx = { exists: (p: string) => files.has(p), licensed: new Set(['audio/tra
 const check = (text: string, c = ctx) => validateBrief(parseBrief(text), c);
 const edit = (from: string, to: string) => { assert.ok(VALID.includes(from), from); return VALID.replace(from, to); };
 
-test('the handoff example is valid; unlisted render fields are pending', () => {
+test('the example is valid; unlisted render fields are pending', () => {
   const r = check(VALID);
   assert.deepEqual(r.errors, []);
   assert.ok(r.pending.includes('audio.music'), 'explicit pending');

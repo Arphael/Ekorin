@@ -1,4 +1,4 @@
-// handoff §4.3 and §8.4: resolve the ref, extract the frontend with git archive into target/.
+// ekorin source: resolve the ref, extract the frontend with git archive into target/.
 // The person's repository is only read: no checkout, no index or ref changes. What the film needs to get the
 // same files again goes in source.json, which it versions; --restore reads it.
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -65,7 +65,7 @@ export function source(args: string[], io: Io): number {
     };
     mark(ws, info);
     writeFileSync(join(ws, SOURCE_FILE), serialize(info));
-    // handoff §8.4: the brief keeps the requested ref and the resolved commit.
+    // The brief keeps the requested ref and the resolved commit.
     const briefFile = join(ws, 'brief.md');
     writeFileSync(briefFile, setSourceInBrief(readFileSync(briefFile, 'utf8'), { repo: info.repo, ref, commit }));
     commitWs(ws, `source ${ref} ${commit.slice(0, 7)}`);

@@ -10,6 +10,7 @@ import { examples } from './commands/examples.ts';
 import { brief } from './commands/brief.ts';
 import { compose, preview, render, scene } from './commands/compose.ts';
 import { check, cut, history } from './commands/cut.ts';
+import { pack } from './commands/pack.ts';
 import { layer } from './commands/layer.ts';
 import { studio } from './commands/studio.ts';
 
@@ -37,11 +38,12 @@ const USAGE = `Usage: ekorin <command>
   check                                      automatic checks (doc 02 §7) on the composition's keyframes
   cut [--workers <n>]                        versioned cut film/vNNN/ when brief, evidence and checks pass
   history                                    HISTORY.md: what changed in each cut
+  pack                                       zip of the film with its last cut, to deliver it or go on elsewhere
   examples export <name> <dir> [--route a|b|c|all]
 `;
 
 const COMMANDS: Record<string, (args: string[], io: Io) => Promise<number> | number> = {
-  setup, doctor, init, source, install, contract, verify, examples, brief, compose, scene, layer, studio, preview, render, check, cut, history,
+  setup, doctor, init, source, install, contract, verify, examples, brief, compose, scene, layer, studio, preview, render, check, cut, history, pack,
 };
 
 export async function run(argv: string[], io: Io): Promise<number> {

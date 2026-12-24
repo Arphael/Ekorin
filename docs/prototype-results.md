@@ -1,7 +1,7 @@
 # Prototype results (doc 02 §8)
 
 Date: 2026-12-16. Machine: Windows 11 (10.0.26300), Node 24.11, Chromium headless shell 160.0.8195.19 (Playwright), FFmpeg 9.0.2.
-Code: `prototype/`. Run `npm run experiments` for the criteria and `node scripts/stress.mjs` (after a build) for the determinism stress test.
+The prototype's code is no longer in the repository: what was kept became the runtime and the renderer. It was last in commit `bfccfd2`, in `prototype/`.
 Composition: 1080×1920, 30 fps, 5 s (150 frames), two same-origin iframes:
 - Vue: a counter with a CSS animation and a CSS transition, plus a product card with a photo, two gradients, a shadow, an inline SVG icon and multi-line text.
 - React: `setInterval`, WAAPI, `Date` and `Math.random`.
@@ -92,11 +92,3 @@ Composition: 1080×1920, 30 fps, 5 s (150 frames), two same-origin iframes:
 - **Encoding cost:** with encoding, the gain from 2 to 4 browsers is modest, because libx264 (`-preset medium`) competes for the same 8 cores. Worker count and preset need tuning per machine, for example workers = cores / 2.
 - **Backward scrubbing in quick succession:** the standby iframe needs a reload (~300-500 ms) before it can serve the next backward seek. In the shuffled render, backward seeks took 57 ms on average and 90-212 ms at most, depending on whether the reload had finished. Fast continuous scrubbing backward in Studio may wait for it.
 - **Vectorizer scope:** per-side borders, radial gradients, several backgrounds or shadows, and text with mixed inline styles inside one text node are not covered.
-
-## Artifacts (git-ignored, regenerate with the scripts)
-
-`prototype/out/` contains:
-- `film.mp4`, `frames.sha256` and `results.json`;
-- camera crops `cam-*.png`;
-- vectorization crops `card-live.png` / `card-shapes.png`, and `card-shapes.json`;
-- `stress/results.json`. Differing frame pairs are saved there as `<frame>-run<k>.png` when they occur.

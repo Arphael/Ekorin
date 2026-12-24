@@ -1,6 +1,6 @@
 # Design 03 · Ekorin Studio
 
-Status: **approved** (decisions resolved on 2026-12-16). References: handoff sections 7, 8.1, 9.2 and 12.4. Depends on the doc 02 format.
+Status: **approved** (decisions resolved on 2026-12-16). Depends on the doc 02 format.
 
 ## 1. v1 scope
 
@@ -51,7 +51,7 @@ ekorin studio [workspace]
 - with no unsaved edits → reloads and shows a notice with the commit summary;
 - with unsaved edits → merge by id (below); on conflict, an "Agent changed X, you changed X" panel to choose mine / theirs per element.
 
-**Before the agent changes anything** (skill rule, implemented as `ekorin compose diff --since-agent`):
+**Before the agent changes anything** (`ekorin compose diff --since-agent`):
 
 1. Find the last `agent`-authored commit.
 2. Compute the **semantic, by-id** diff of `timeline.json` from that commit to `HEAD` (+ uncommitted Studio changes, which Studio is asked to save first).

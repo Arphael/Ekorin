@@ -1,4 +1,4 @@
-// handoff §4.4 and §5: run a route against the frontend in target/ with the simulated API.
+// ekorin verify: runs a route against the frontend in target/ with the simulated API.
 // Evidence is marked simulated: it proves what the frontend sends, receives and shows, not server rules.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

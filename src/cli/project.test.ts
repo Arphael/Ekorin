@@ -1,14 +1,14 @@
-// Films inside Ekorin (projects/<project>/films/<film>): their detailed history stays local, Ekorin's Git
-// gets the final result and HISTORY.md, and nothing commits to Ekorin but the user.
+// Films inside Ekorin (projects/<project>/films/<film>): their history stays local, `ekorin pack` gives the
+// final result in a zip, and nothing commits to Ekorin but the user.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { run } from './main.ts';
 import { appDir, commit, findWorkspace, git as filmGit } from './workspace.ts';
-import { writeHistory, writeProjectIgnore } from './project.ts';
+import { writeHistory } from './project.ts';
 
 const work = mkdtempSync(join(tmpdir(), 'ekorin-project-'));
 const outer = join(work, 'ekorin'), projects = join(outer, 'projects');
@@ -46,17 +46,53 @@ test('init <project>/<film> creates the film in projects/, and its commits stay 
   assert.match((await cli(work, 'init', '../x/y')).out, /lowercase/);
 });
 
-test("Ekorin's Git sees the last cut without captures; the local history keeps every cut but the MP4s", () => {
-  const dir = film('launch');
-  put(dir, ['v001', 'v002'].flatMap((v) => [`film/${v}/film.mp4`, `film/${v}/report.json`, `film/${v}/keyframes/01.png`]).concat('film/last-failed-checks/01.png', 'film/previews/a.mp4', 'target/app.js', 'routes/a/evidence/01-open.png', 'routes/a/evidence/verify.json'));
+test('ekorin pack: a zip with the film as it can be edited, its last cut and the app', async () => {
+  const dir = film('launch'), project = join(projects, 'acme');
+  assert.match((await cli(dir, 'pack')).out, /no cut/);
+  put(dir, ['v001', 'v002'].flatMap((v) => [`film/${v}/film.mp4`, `film/${v}/report.json`, `film/${v}/keyframes/01.png`]).concat('film/last-failed-checks/01.png', 'film/previews/a.mp4', 'target/app.js', 'routes/a/evidence/01-open.png', 'routes/a/evidence/verify.json', 'film/v002/source/composition/timeline.json'));
+  writeFileSync(join(dir, 'composition', 'timeline.json'), 'film/v002/source/composition/timeline.json');
+  writeFileSync(join(dir, 'brief.md'), 'line one\nline two\n');
   writeFileSync(join(dir, 'film', 'versions.json'), JSON.stringify({ cuts: [], latestVerified: 'v002' }));
-  writeProjectIgnore(dir);
-  const seen = git(outer, 'ls-files', '-o', '--exclude-standard').split('\n').filter((f) => /films\/launch\/(film|target|routes\/a|\.history)/.test(f)).map((f) => f.split('launch/')[1]);
-  assert.deepEqual(seen, ['film/v002/film.mp4', 'film/v002/report.json', 'film/versions.json', 'routes/a/evidence/verify.json']);
+
+  // Without the app's bundle it says so.
+  writeFileSync(join(dir, 'source.json'), JSON.stringify({ repo: '../../repo', commit: 'c'.repeat(40), package: '.' }));
+  assert.match((await cli(dir, 'pack')).out, /repo\.bundle/);
+  writeFileSync(join(project, 'repo.bundle'), 'bundle');
+  const r = await cli(dir, 'pack');
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /whole history/);
+  assert.doesNotMatch(r.out, /changed since/);
+  const zip = join(project, 'acme-launch-v002.zip'), open = join(work, 'opened');
+  mkdirSync(open);
+  execFileSync(join(process.env.SystemRoot!, 'System32', 'tar.exe'), ['-xf', zip, '-C', open]);
+  const files = (readdirSync(open, { recursive: true, withFileTypes: true })).filter((e) => e.isFile()).map((e) => relative(open, join(e.parentPath, e.name)).replaceAll('\\', '/')).sort();
+  const own = files.filter((f) => /launch\/(film|target|routes\/a|\.history)/.test(f)).map((f) => f.split('launch/')[1]);
+  assert.deepEqual(own, ['film/v002/film.mp4', 'film/v002/report.json', 'film/v002/source/composition/timeline.json', 'film/versions.json', 'routes/a/evidence/verify.json']);
+  assert.ok(files.includes('acme/repo.bundle') && files.includes('acme/films/launch/source.json'));
+  assert.ok(files.every((f) => f === 'acme/repo.bundle' || f.startsWith('acme/films/launch/')), 'nothing of the other films');
+  assert.equal(readFileSync(join(open, 'acme/films/launch/brief.md'), 'utf8'), 'line one\nline two\n', 'files as they are');
+  assert.equal(findWorkspace(join(open, 'acme/films/launch')), join(open, 'acme/films/launch'));
+
+  writeFileSync(join(dir, 'composition', 'timeline.json'), 'edited');
+  assert.match((await cli(dir, 'pack')).out, /changed since v002/);
+  assert.equal(git(outer, 'rev-parse', 'HEAD'), HEAD);
+});
+
+test('the local history keeps every cut but the MP4s', () => {
+  const dir = film('launch');
   commit(dir, 'cut v002');
   const kept = filmGit(dir, ['ls-files']).split('\n');
   assert.ok(kept.includes('film/v001/keyframes/01.png'));
   assert.ok(!kept.some((f) => f.endsWith('.mp4') || f.startsWith('.history')));
+});
+
+test('without its .gitignore, a film keeps neither the app nor its own history', () => {
+  const dir = film('bare');
+  put(dir, ['brief.md', 'target/app.js', 'target/node_modules/x/index.js', 'projection/node_modules/y.js', 'projection/dist/z.js', 'film/previews/a.png']);
+  findWorkspace(dir);
+  writeFileSync(join(dir, 'brief.md'), 'changed');
+  commit(dir, 'change');
+  assert.deepEqual(filmGit(dir, ['ls-files']).trim().split('\n'), ['brief.md']);
 });
 
 test('HISTORY.md describes each cut, and a clone goes on from it', async () => {
@@ -70,7 +106,7 @@ test('HISTORY.md describes each cut, and a clone goes on from it', async () => {
   writeHistory(dir, 'v002');
   assert.equal(readFileSync(join(dir, 'HISTORY.md'), 'utf8'), text, 'a cut is described once');
 
-  // Another machine: what Ekorin's Git carries, without .history.
+  // Another machine: the film without .history, as in its zip.
   const clone = join(work, 'clone', 'projects', 'acme', 'films', 'told');
   cpSync(dir, clone, { recursive: true, filter: (f) => !f.endsWith('.history') });
   assert.equal(findWorkspace(clone), clone);

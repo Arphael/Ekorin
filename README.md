@@ -68,7 +68,7 @@ This makes a film of Weekly Schedule, one of the two example apps. Run it from E
    ekorin studio
    ```
 
-When the film is ready, `ekorin cut` makes a numbered version in `film\v001`. It asks for the decisions still open in `brief.md` and stops if a text cannot be read, falls outside the safe area or, being marked as important, has no evidence behind it.
+When the film is ready, `ekorin cut` makes a numbered version in `film\v001`, and `ekorin pack` puts it in a zip with everything needed to go on editing it. It asks for the decisions still open in `brief.md` and stops if a text cannot be read, falls outside the safe area or, being marked as important, has no evidence behind it.
 
 The example app uses port 5174 (Gear Catalog, the other one, uses 5173): close anything else that is using it.
 
@@ -86,13 +86,14 @@ Use `ekorin source <folder of its repository> <branch or tag>` in step 1. In ste
 | `docs/design/` | How Ekorin works, and the format of the film's files |
 | `src/`, `studio/` | Ekorin and Ekorin Studio |
 
-A film saves its detailed history on your computer only; Git takes its last version and `HISTORY.md`. Ekorin never pushes anything.
+Your films stay on your computer: Git ignores them, and Ekorin never pushes anything. To deliver one, or to take it to another computer, use `ekorin pack` ([more](docs/cli.md#films-and-their-zip)).
 
-## Tests
+## Developing Ekorin
 
-The tests also need the packages of the two example apps:
+`npm run setup` installs only what Ekorin needs to work. To change Studio (`npm run build:studio`) or run the tests, install the rest, and the packages of the two example apps:
 
 ```powershell
+npm ci
 npm ci --prefix examples/gear-catalog-vue
 npm ci --prefix examples/weekly-schedule-react
 npm test

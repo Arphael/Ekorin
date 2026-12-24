@@ -1,11 +1,10 @@
 # Projects
 
-One folder per app: its repository and, in `films/`, its films (`ekorin init <project>/<film>`). What Git takes of a film: [docs/cli.md](../docs/cli.md#films-in-ekorins-repository).
+One folder per app: its repository and, in `films/`, its films (`ekorin init <project>/<film>`). Git ignores the films; `ekorin pack` puts one in a zip with its last cut, which is extracted in this folder ([more](../docs/cli.md#films-and-their-zip)).
 
 | Bundle | Contents |
 | --- | --- |
 | `gear/repo.bundle` | Gear Catalog, the version the current films use |
-| `gear/repo-b73b11d.bundle` | Gear Catalog before its illustrations were redrawn (cuts v001 and v002) |
 | `weekly/repo.bundle` | Weekly Schedule |
 
 A `.bundle` is a whole Git repository in one file, because Git does not track a repository inside another. The working copy next to it (`gear/repo/`) is ignored. To recreate it after cloning Ekorin:

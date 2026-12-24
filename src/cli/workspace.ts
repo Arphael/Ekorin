@@ -1,5 +1,5 @@
-// Workspace helpers (handoff §8): a folder with brief.md and its own local git repository. In a film inside a
-// project that repository is .history/, because Ekorin's Git could not track the files next to a .git.
+// Workspace helpers: a folder with brief.md and its own local git repository. In a film inside a
+// project that repository is .history/, because a .git there would be a repository inside Ekorin's.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -11,7 +11,7 @@ export interface Io {
 }
 export class CliError extends Error {}
 
-// Commits never depend on the user's git config (handoff §8.1.b). Two authors: the agent (CLI) and
+// Commits never depend on the user's git config. Two authors: the agent (CLI) and
 // studio (Ekorin Studio, doc 03 §3); the history tells their edits apart.
 export type Author = 'agent' | 'studio';
 const envOf = (a: Author) => ({
@@ -38,7 +38,8 @@ export function startHistory(dir: string, message: string) {
   git(dir, ['config', 'core.autocrlf', 'false']);
   if (own) {
     git(dir, ['config', 'core.worktree', '..']); // git wrote an absolute path, and the film may move
-    writeFileSync(join(dir, HISTORY, 'info', 'exclude'), 'film/**/*.mp4\n');
+    // Also what the film's .gitignore says: without that file the history would keep itself, and double with each commit.
+    writeFileSync(join(dir, HISTORY, 'info', 'exclude'), ['.history/', 'target/', 'film/previews/', 'projection/node_modules/', 'projection/dist/', 'film/**/*.mp4', ''].join('\n'));
   }
   commit(dir, message);
 }
@@ -47,10 +48,16 @@ export function findWorkspace(start: string): string {
   for (let dir = resolve(start); ; dir = dirname(dir)) {
     if (existsSync(join(dir, 'brief.md'))) {
       if (existsSync(join(dir, '.git')) || existsSync(join(dir, HISTORY, 'HEAD'))) return dir;
-      if (projectOf(dir)) { startHistory(dir, "start from Ekorin's copy"); return dir; } // a clone of Ekorin
+      if (projectOf(dir)) { startHistory(dir, "start from Ekorin's copy"); return dir; } // a film from its zip
     }
     if (dirname(dir) === dir) throw new CliError('not inside an Ekorin workspace (run ekorin init first)');
   }
+}
+
+/** The last cut that passed every check (vNNN), or null. */
+export function lastCut(ws: string): string | null {
+  const file = join(ws, 'film', 'versions.json'), version = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')).latestVerified : null;
+  return typeof version === 'string' && /^v\d+$/.test(version) ? version : null;
 }
 
 /** Stages everything (or only `paths`) and commits; does nothing when there is no staged change. */

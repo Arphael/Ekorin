@@ -1,5 +1,5 @@
 // DOM element -> tree of editable shapes -> SVG (doc 02 §3b, §16; layer-fidelity). Started from the
-// prototype (prototype/src/shared/vectorize.js); measures inside a given document, in CSS px (the
+// prototype (docs/prototype-results.md); measures inside a given document, in CSS px (the
 // projection's <html> zoom is divided out). Shapes:
 //   rect  { x, y, w, h, radii[tl,tr,br,bl] of [rx,ry], fill, backgrounds[], border{top,right,bottom,left}, shadows[], outline }
 //   text  { x, y (baseline), text, fontFamily, fontSize, fontWeight, fontStyle, fill, letterSpacing, decoration, shadows[] }

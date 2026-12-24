@@ -1,21 +1,7 @@
-// Films inside a project (<project>/films/<film>), which live in Ekorin's own repository. What passes to it
-// is the final result; how the film got there stays in the film's local history and, told, in HISTORY.md.
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+// HISTORY.md: how a film got to each cut, told from its local history, which stays on this machine.
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { git, projectOf } from './workspace.ts';
-
-/** Rewrites <project>/.gitignore: of each film's cuts, Ekorin's Git takes the last one, without its captures. */
-export function writeProjectIgnore(ws: string): void {
-  const project = projectOf(ws);
-  if (!project) return;
-  const last = readdirSync(join(project, 'films')).sort().flatMap((film) => {
-    const file = join(project, 'films', film, 'film', 'versions.json');
-    const version = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')).latestVerified : null;
-    return typeof version === 'string' ? [`!/films/${film}/film/${version}/`] : [];
-  });
-  writeFileSync(join(project, '.gitignore'), ['# Written by ekorin init and ekorin cut: what stays on this machine.',
-    '/films/*/.history/', '/films/*/film/v*/', ...last, '/films/*/film/*/keyframes/', '/films/*/film/last-failed-checks/', '/films/*/routes/*/evidence/*.png', ''].join('\n'));
-}
+import { git } from './workspace.ts';
 
 const TITLE = '# History\n\nWhat changed in each cut, from the film\'s local history. Written by `ekorin cut` and `ekorin history`.\n';
 
@@ -32,7 +18,7 @@ export function writeHistory(ws: string, current?: string): void {
     const date = line.slice(0, 10), subject = line.slice(11);
     const cut = subject.match(/^cut (v\d+)$/)?.[1];
     if (cut) add(cut, date);
-    else if (!/^(before cut|history|start from Ekorin's copy)$/.test(subject) && changes.at(-1) !== subject) changes.push(subject);
+    else if (!/^(before cut|history|kit v\d+|start from Ekorin's copy)$/.test(subject) && changes.at(-1) !== subject) changes.push(subject);
   }
   if (current) add(current, new Date().toISOString().slice(0, 10));
   writeFileSync(file, text);

@@ -1,12 +1,12 @@
 // ekorin check: the automatic checks of doc 02 §7 on the composition's keyframes.
-// ekorin cut [--workers n]: a versioned cut film/vNNN/ (handoff §9), only when the brief, the evidence
+// ekorin cut [--workers n]: a versioned cut film/vNNN/, only when the brief, the evidence
 // and every check pass. A cut is never overwritten.
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { parseArgs } from 'node:util';
 import { CliError, commit, findWorkspace, git, readSource, routeDir, type Io } from '../workspace.ts';
-import { writeHistory, writeProjectIgnore } from '../project.ts';
+import { writeHistory } from '../project.ts';
 import { parseBrief, validateBrief } from '../../brief/brief.ts';
 import { contractHash } from '../../simulator/hash.ts';
 import { renderComposition } from '../../render/render.ts';
@@ -25,7 +25,6 @@ import { createHash } from 'node:crypto';
 export function history(_args: string[], io: Io): number {
   const ws = findWorkspace(io.cwd);
   writeHistory(ws);
-  writeProjectIgnore(ws);
   commit(ws, 'history');
   io.log(`Wrote ${join(ws, 'HISTORY.md')}`);
   return 0;
@@ -155,7 +154,6 @@ export async function cut(args: string[], io: Io): Promise<number> {
     writeFileSync(versionsFile, JSON.stringify(versions, null, 2) + '\n');
     writeHistory(ws, version);
     commit(ws, `cut ${version}`);
-    writeProjectIgnore(ws);
     io.log(`Cut ${version}: film/${version}/film.mp4 (${r.frames} frames, ${checks.keyframes.length} keyframes checked)`);
     return 0;
   });

@@ -6,7 +6,7 @@ Status: draft for approval. Scope: the format of `routes/<route>/api-contract.js
 
 1. Ekorin only runs the frontend. Every API call made while a route is verified is intercepted by Playwright (`page.route`) and answered by the simulator from the contract plus the seed.
 2. The contract must be **small enough to approve from one table in the conversation** and **strict enough to fail loudly**: a request that matches no endpoint fails the verification. It is never passed to a real network.
-3. Evidence that depends on the contract is marked `simulated`. It proves that the frontend sends, receives and shows data correctly. It does not prove server rules or persistence (handoff §5.6, §9.3).
+3. Evidence that depends on the contract is marked `simulated`. It proves that the frontend sends, receives and shows data correctly. It does not prove server rules or persistence.
 4. Out of scope for v1: WebSockets, SSE, GraphQL, file uploads, auth flows, and absolute URLs to third-party hosts. These hosts are blocked and reported (§7.4).
 
 ## 2. Files
@@ -30,7 +30,7 @@ routes/<route>/
 ```
 
 1. A collection is an array of objects with a string key field (`id` by default; an endpoint can name another field with `key`).
-2. The data is fictional and written by the agent from the frontend's types and from what the route needs to show. Real data from the target app's repository is never copied (handoff §4.5: fictional data).
+2. The data is fictional and written by the agent from the frontend's types and from what the route needs to show. Real data from the target app's repository is never copied.
 3. The seed is shared by every endpoint of the route. The simulator loads a deep copy at the start of each verification run.
 
 ## 3. `api-contract.json` format
@@ -78,7 +78,7 @@ routes/<route>/
 
 ### 3.2 Effects
 
-The handoff's `reads` / `writes` are kept as the summary the approval table shows. In the file they become one `effect` object with a closed set of kinds:
+`reads` and `writes` are the summary the approval table shows. In the file they are one `effect` object with a closed set of kinds:
 
 | Kind | Table shows | Behaviour |
 | --- | --- | --- |
@@ -90,7 +90,7 @@ The handoff's `reads` / `writes` are kept as the summary the approval table show
 | `delete` | writes `<c>` | Removes the record. Returns `204`. |
 | `fixed` | returns example | Returns `response.example` as is and does not touch state. For computed endpoints (compare, suggestions) whose server logic Ekorin cannot reproduce. |
 
-1. State lives in memory for the whole verification run, so a write followed by a reload returns what was written (handoff §5.5).
+1. State lives in memory for the whole verification run, so a write followed by a reload returns what was written.
 2. A `create` with `idTemplate` produces deterministic ids (`sel-101`, `sel-102`, ...) so evidence is the same on every run.
 3. There are no scripted effects. Anything that needs code goes to `fixed` or `cases`. This keeps the contract reviewable and the simulator free of code from the target app.
 
@@ -152,7 +152,7 @@ This settles the open point in doc 01 §1.4. The recommendation is **declarative
 
    It adds a seed summary: collections, record counts and the records the steps rely on.
 2. On approval, `approved` becomes `true` and `approvedHash` stores the SHA-256 of the canonical JSON of the contract (without the two approval fields) plus `seed.json`.
-3. Before each verification run the CLI recomputes the hash. If it differs, it treats the contract as unapproved and verifies no route (handoff §5.4). So any edit by the agent or by hand needs a new approval.
+3. Before each verification run the CLI recomputes the hash. If it differs, it treats the contract as unapproved and verifies no route. So any edit by the agent or by hand needs a new approval.
 
 ## 7. Inference (no specification available)
 
@@ -176,7 +176,7 @@ Inference is done by the agent with CLI support. It uses only the extraction in 
 ## 8. Routes and source versions
 
 1. The contract is per route, because each route reaches different endpoints (doc 01 §4: every route adds an endpoint or a state).
-2. On a source version change (handoff §8.4), the agent re-runs inference on the new commit and shows a **contract diff by endpoint `id`**: added, removed, and changed request shape, effect or cases. The seed is kept and only extended. The new contract is unapproved until the user accepts the diff.
+2. On a source version change, the agent re-runs inference on the new commit and shows a **contract diff by endpoint `id`**: added, removed, and changed request shape, effect or cases. The seed is kept and only extended. The new contract is unapproved until the user accepts the diff.
 3. Example: gear route A from v1.0 to v1.1 adds `days` to the POST `/selections` body. The diff shows one changed request shape. With the old contract, the type check of §5.4 fails on step 9 instead of passing silently.
 
 ## 9. Mapping to the example apps
@@ -203,7 +203,7 @@ These contracts are written by hand as test fixtures under `examples/<app>/contr
 1. Unit tests for the simulator: matching order, each effect, every filter operator, cases, `unmatched-query`, `request-shape`, the hash check.
 2. Fixture test: for each of the 6 routes and both versions, verify the route with the hand-written contract, and confirm that a write followed by a reload shows the written data.
 3. Inference test: infer the contract for each route and compare it with the fixture by endpoint `id`, method, path and effect kind. Examples and seed values may differ. The fixture's expectations must still pass with the inferred seed.
-4. The E2E test of handoff §12 uses the inferred contract with the approval given through the answers file.
+4. The E2E test uses the inferred contract with the approval given through the answers file.
 
 ## 11. Decisions pending approval
 

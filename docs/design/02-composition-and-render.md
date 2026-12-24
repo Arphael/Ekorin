@@ -1,6 +1,6 @@
 # Design 02 · Composition format and render engine
 
-Status: **approved** (decisions resolved on 2026-12-16). References: handoff sections 6, 7, 9 and 12. Sections marked **[prototype]** stay provisional until the 6.5 prototype is measured.
+Status: **approved** (decisions resolved on 2026-12-16). Sections marked **[prototype]** were settled by a prototype (§11).
 
 ## 1. Overview
 
@@ -117,7 +117,7 @@ If the user asks to change the **appearance** of an element in a product scene (
 - **Content** changes the viewer reads as product data (text, numbers, states, number of items) are flagged `content-changed`. They block the cut unless the user confirms they make no new claim, or the agent provides evidence backing them. The confirmation is recorded in `report.json`.
 - `ekorin validate` compares each `shape` layer with its origin and lists the differences in the report.
 
-This extends handoff §4.5 ("projection with local components and styles"): the scene still comes from the real UI; the shapes are an editable, traceable derivation of it, not a free recreation.
+The scene still comes from the real UI; the shapes are an editable, traceable derivation of it, not a free recreation.
 
 ## 4. Virtual clock
 
@@ -167,7 +167,7 @@ for frame in 0..N-1:
 - **Verifiable determinism:** the render stores `frames.sha256` (hash per frame). Two renders of the same cut on the same machine must yield identical hashes (hard requirement). Across OSes: identical is the goal; if the prototype cannot reach it, a documented per-pixel difference tolerance (SSIM ≥ 0.999) is accepted and recorded in the report. **[prototype]**
 - Previews (`film/previews/`): same loop with reduced `fps` or a time range; they do not create a version.
 
-## 7. Automatic checks (section 9.4.a)
+## 7. Automatic checks
 
 Run on the DOM of every **keyframe** (start of each scene, each action, each `important` caption, and frames marked in the storyboard):
 
@@ -182,7 +182,7 @@ Run on the DOM of every **keyframe** (start of each scene, each action, each `im
 
 Output in `report.json` (`checks[]` with frame, selector, measured value, threshold, result). Any failure blocks the cut.
 
-## 8. Upfront prototype (6.5)
+## 8. Upfront prototype
 
 Scope: a composition with two iframes (a Vue counter with a CSS transition, a React component with WAAPI and `setInterval`), camera from 1× to 2.5×, 5 s at 30 fps.
 

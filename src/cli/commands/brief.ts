@@ -1,5 +1,5 @@
-// ekorin brief check [--render]: validates brief.md (handoff §10). With --render, pending decisions
-// that affect the render fail the check (handoff §9.6).
+// ekorin brief check [--render]: validates brief.md. With --render, pending decisions
+// that affect the render fail the check.
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
