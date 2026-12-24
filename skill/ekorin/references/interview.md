@@ -8,7 +8,7 @@ What matters most, in this order:
 2. **Where will it be published?** (`campaign.platforms`: tiktok, reels, shorts, youtube, instagram-feed, linkedin, x). It decides format and safe area. One film per format: make the main one first and the others with `ekorin variant`.
 3. **What is the one thing to remember?** It becomes the story.
 4. **Brand**: `brand.colors`, `brand.logo` (a file copied to the film's `assets/`), `brand.cta`.
-5. **Music?** Only a file the user gives you and has the right to use: copy it to `audio/`, and add its row (file, origin, license) to `audio/LICENSES.md`. Never download music on your own.
+5. **Music?** Only a file the user gives you and has the right to use: copy it to `audio/`, and add its row (file, origin, license) to `audio/LICENSES.md`. Never download music on your own. The same for a **voice**: a recording the user gives you (`audio.voice`), never one you make. It is heard from second 0 with the music 14 dB lower, so write the story in the order of what it says, and make the film at least as long.
 
 ## Format
 
@@ -76,4 +76,12 @@ decisions:
   routes: confirmed
 ```
 
-What a film from a template follows: format, resolution, fps, `video.safe_zone`, `video.duration_s` (as far as the number of moments allows: see `story.md`), `style.pace` (only while `video.duration_s` is null), `style.captions`, `brand.colors` (light and accent, adjusted to stay legible), `brand.logo`, `brand.cta` and `audio.music`. `style.cursor` and `style.camera` have no effect on it, and there is no synthetic voice.
+## What each field does
+
+What a film from a template follows: format, resolution, fps, `video.safe_zone`, `video.duration_s` (as far as the number of moments allows: see `story.md`), `style.pace` (only while `video.duration_s` is null), `style.captions`, `brand.colors` (light and accent, adjusted to stay legible), `brand.logo`, `brand.cta`, `audio.music` and `audio.voice`.
+
+No command follows these; you do, when you write the story and the posts: `campaign.goal`, `campaign.audience`, `campaign.placement`, `video.language` and `style.references`. `style.camera` and `style.cursor` are for a film without a template, where you write the camera and the cursor in the timeline: a template shows pieces, with no cursor.
+
+## Review
+
+After `ekorin render --preview` and `ekorin cut`, the command prints what to ask the user, as `review.interview` says: `detailed` goes title by title, `brief` asks two questions, `off` none. Ask them in one message, once the user has watched the film. Write the answers in the body of `brief.md`, under `## Review`, with the date and the name of the preview or cut, and what you changed for each.

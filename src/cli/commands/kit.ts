@@ -34,7 +34,7 @@ export function kit(args: string[], io: Io): number {
   const cut = join(ws, 'film', version), film = join(cut, 'film.mp4'), source = join(cut, 'source');
   if (!existsSync(film)) throw new CliError(`film/${version}/film.mp4 is not here: only the machine that made the cut, or its zip, has it`);
   const tl = JSON.parse(readFileSync(join(source, 'composition', 'timeline.json'), 'utf8')) as Timeline, { fps, duration } = tl.video;
-  const brief = parseBrief(readFileSync(join(source, 'brief.md'), 'utf8')).data as { campaign?: { platforms?: string[] | null } } | null;
+  const brief = parseBrief(readFileSync(join(source, 'brief.md'), 'utf8')).data as { campaign?: { platforms?: string[] | null }; audio?: { voice?: string | null } } | null;
   const platforms = brief?.campaign?.platforms ?? [];
 
   const copy = join(ws, 'copy.md'), written = existsSync(copy);
@@ -67,6 +67,7 @@ export function kit(args: string[], io: Io): number {
     io.log(`Kit of ${version}: film/${version}/kit/ (${readdirSync(dir).sort().join(', ')})`);
     if (!loop) io.log(`warning: the film lasts ${duration} s, too short for a loop of 6`);
     if (!texts.length) io.log('warning: the film has no texts, so there are no subtitles');
+    if (brief?.audio?.voice) io.log('warning: audio.voice: the subtitles have the titles of the film, not what the voice says: add it by hand before publishing them');
     if (!written) io.log(`copy.md is there to be written${platforms.length ? `, for ${platforms.join(', ')}` : ' (campaign.platforms is empty in the brief)'}: then run ekorin kit again`);
   } finally { rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
   return 0;

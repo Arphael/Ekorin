@@ -150,6 +150,7 @@ test('check and cut gear route A', async () => {
 
   const c = await cli('cut', '--workers', '3');
   assert.equal(c.code, 0, c.out + c.err);
+  assert.match(c.out, /Review with the user/);
   const dir = join(ws, 'film', 'v001');
   for (const f of ['film.mp4', 'frames.sha256', 'report.json', 'storyboard.md', 'source/brief.md', 'source/composition/timeline.json', 'source/routes/route-a/evidence/verify.json'])
     assert.ok(existsSync(join(dir, f)), f);

@@ -39,8 +39,8 @@ Each step ends in something to check. **STOP** means: show it to the user and wa
    ekorin check
    ekorin render --preview
    ```
-   Fix every failure and every warning, and look at frames of the preview yourself: `ekorin check` measures, it does not see. **STOP** with the preview's path. The user can edit it with `ekorin studio`.
-7. **Cut.** `ekorin cut` makes `film/v001/` once the brief has no pending decisions and every check passes. A cut is never overwritten: a change makes the next one.
+   Fix every failure and every warning, and look at frames of the preview yourself: `ekorin check` measures, it does not see. **STOP** with the preview's path and the review questions the command printed; write the answers in `brief.md`, under `## Review`. The user can edit it with `ekorin studio`.
+7. **Cut.** `ekorin cut` makes `film/v001/` once the brief has no pending decisions and every check passes. A cut is never overwritten: a change makes the next one. Ask its review questions too, unless the user has just answered them for the same film.
 8. **Campaign.** Read `references/campaign.md`. `ekorin kit` takes the pieces out of the cut, `ekorin variant <film> --format <9:16|16:9|1:1|4:5>` tells the same story in another frame, and `ekorin pack` puts everything in a zip. Publishing is for the user.
 
 At the end say where the film, the kit and the zip are, what the film does not prove, and what you decided on your own.

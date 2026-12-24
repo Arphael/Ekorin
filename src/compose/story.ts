@@ -31,10 +31,10 @@ export interface StoryFrame { width: number; height: number; fps: number; box: B
 
 export const STORY_TEMPLATES = ['launch', 'spotlight', 'steps'] as const;
 export type StoryTemplate = (typeof STORY_TEMPLATES)[number];
-/** What the brief decides. duration: seconds asked for; music: a licensed file and how long it is. */
+/** What the brief decides. duration: seconds asked for; music, voice: a licensed file and how long it is. */
 export interface StoryOptions {
   template?: StoryTemplate; pace?: 'slow' | 'medium' | 'fast'; duration?: number; captions?: boolean;
-  colors?: string[]; logo?: string; cta?: string; music?: { file: string; seconds: number };
+  colors?: string[]; logo?: string; cta?: string; music?: { file: string; seconds: number }; voice?: { file: string; seconds: number };
 }
 
 const isText = (v: unknown): v is string => typeof v === 'string' && !!v.trim();
@@ -114,6 +114,7 @@ const PROJECTION = 2; // frame pixels of an app pixel
 const GLYPH = 0.54;  // average width of a letter, in ems
 const GAP = { wide: 0.09, tall: 0.05 }; // of the short side, between a title and its piece
 const CALL = 0.055; // of the short side, between the brand and its call
+const UNDER_VOICE = -14; // dB of the music while someone speaks
 const LARGEST = 2.6, LARGEST_TALL = 3.2; // a small piece is a detail, not a poster
 const NARROWEST = 160; // app pixels a piece can be laid out in
 
@@ -347,9 +348,11 @@ export function composeStory(story: Story, steps: Steps, frame: StoryFrame, opti
     const y = middleOfBrand + rows(story.closing.title, brand) / 2 + CALL * short;
     captions.push(title('call', 'call', call, closing + 1.2, duration, { size: digits, y: r(y / height), color: accent }));
   }
-  const { music } = options, length = r(duration * pace), heard = music ? r(Math.min(music.seconds, length)) : 0;
+  const { music, voice } = options, length = r(duration * pace), heard = music ? r(Math.min(music.seconds, length)) : 0;
   if (heard && heard < length) warnings.push(`audio.music lasts ${heard} s and the film ${length} s: its end has no music`);
-  const audio = heard ? [{ id: 'music', src: `../${options.music!.file}`, start: 0, in: 0, out: heard, fadeIn: r(Math.min(1, heard / 4)), fadeOut: r(Math.min(2.5, heard / 3)) }] : [];
+  if (voice && voice.seconds > length) warnings.push(`audio.voice lasts ${r(voice.seconds)} s and the film ${length} s: its end is cut. Record it shorter, or make the film longer (video.duration_s, more moments)`);
+  const audio: Timeline['tracks']['audio'] = heard ? [{ id: 'music', src: `../${options.music!.file}`, start: 0, in: 0, out: heard, fadeIn: r(Math.min(1, heard / 4)), fadeOut: r(Math.min(2.5, heard / 3)), ...(voice && { gain: UNDER_VOICE }) }] : [];
+  if (voice) audio.push({ id: 'voice', src: `../${voice.file}`, start: 0, in: 0, out: r(Math.min(voice.seconds, length)) });
 
   return { warnings, narrower, timeline: stretch({
     schema: 'ekorin.timeline/1', video: { width, height, fps: frame.fps, duration },

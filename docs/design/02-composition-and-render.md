@@ -440,3 +440,9 @@ Texts of a piece that scrolls are reported by `safe-zone` and `clipping` as `int
 `ekorin kit` works from the cut, not from the film being edited (`src/kit/`). The cover is the first title that rests on a verified step; the stills, the largest title of each moment. Subtitles join the texts seen at the same time in one cue. The loop starts with the first piece, lasts 6 to 8 seconds and its end melts into its beginning.
 
 `copy.md` is checked against the limits each network publishes (`src/kit/limits.ts`). Under `Claims`, each phrase about the product names the route and step that shows it, and the step must have passed in that cut. A figure outside any claim is refused. Whether a sentence without figures promises something is for whoever writes it to judge.
+
+## 21. As built: voice and review (2026-12-24)
+
+A template puts `audio.voice` in the audio track as the clip `voice`, from second 0 to its end or the film's, and sets the music to -14 dB for the whole film: a fixed level, not one that follows the voice. Ekorin neither makes voices nor transcribes them, so `ekorin kit` warns that the subtitles lack what the voice says.
+
+`src/brief/review.ts` writes the questions printed after `render --preview` and `cut`. They come from the film: a question for each title, and one about sound only if there is any. The answers are not read by any command; they stay in the body of `brief.md`.

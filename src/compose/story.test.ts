@@ -411,6 +411,19 @@ test('brand.cta, brand.logo and audio.music reach the film', () => {
   assert.match(short.warnings.join(), /audio\.music.*12 s/);
 });
 
+test('audio.voice is heard from the start, over a lower music', () => {
+  const music = { file: 'audio/theme.mp3', seconds: 90 }, voice = { file: 'audio/voice.mp3', seconds: 9 }, both = make({ music, voice });
+  clean(both.timeline);
+  const d = both.timeline.video.duration, by = (id: string) => both.timeline.tracks.audio.find((c) => c.id === id)!;
+  assert.deepEqual([by('voice').src, by('voice').start, by('voice').in, by('voice').out], ['../audio/voice.mp3', 0, 0, 9]);
+  assert.ok(by('music').gain! <= -10 && !by('voice').gain);
+  assert.deepEqual(both.warnings, []);
+  assert.equal(make({ music }).timeline.tracks.audio[0].gain, undefined, 'alone, as it is');
+  const long = make({ voice: { ...voice, seconds: 80 } });
+  assert.equal(long.timeline.tracks.audio[0].out, d);
+  assert.match(long.warnings.join(), /audio\.voice lasts 80 s/);
+});
+
 test('the logo, a brand of two lines and the call stay inside a short safe box', () => {
   const [width, height] = FORMATS['9:16'], area = safeArea({ platforms: ['tiktok', 'reels'] }, width, height), box = safeBox(area, width, height), s = story();
   s.closing.title = 'Gear\nCatalog';

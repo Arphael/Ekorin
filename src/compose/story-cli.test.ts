@@ -76,15 +76,21 @@ test('compose --template: a story becomes a film with the brand of the brief, an
   for (const d of ['assets', 'audio']) mkdirSync(join(ws, d), { recursive: true });
   writeFileSync(join(ws, 'assets', 'logo.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100" fill="#ff0000"/></svg>');
   execFileSync(FFMPEG, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=duration=30', join(ws, 'audio', 'theme.wav')]);
+  execFileSync(FFMPEG, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=duration=6', join(ws, 'audio', 'voice.wav')]);
   writeFileSync(briefFile, readFileSync(briefFile, 'utf8').replace(/^( {2}logo:) \S+/m, '$1 assets/logo.svg').replace(/^( {2}music:) \S+/m, '$1 audio/theme.wav')
-    .replace(/^( {2}cta:) \S+/m, '$1 Try it').replace(/^( {2}cursor:) \S+/m, '$1 visible').replace(/^decisions: \{\}/m, 'decisions: { style.cursor: confirmed }'));
+    .replace(/^( {2}voice:) \S+/m, '$1 audio/voice.wav').replace(/^( {2}camera:) \S+/m, '$1 guided-zoom')
+    .replace(/^( {2}cta:) \S+/m, '$1 Try it').replace(/^( {2}cursor:) \S+/m, '$1 visible').replace(/^decisions: \{\}/m, 'decisions: { style.cursor: confirmed, style.camera: confirmed }'));
   assert.match((await spotlight()).err, /no row in audio\/LICENSES\.md/);
   writeFileSync(join(ws, 'audio', 'LICENSES.md'), '| File | Origin | License |\n| --- | --- | --- |\n| theme.wav | generated | own |\n');
+  assert.match((await spotlight()).err, /audio\.voice: audio\/voice\.wav has no row/);
+  writeFileSync(join(ws, 'audio', 'LICENSES.md'), '| File | Origin | License |\n| --- | --- | --- |\n| theme.wav | generated | own |\n| voice.wav | generated | own |\n');
   const made = await spotlight();
   assert.equal(made.code, 0, made.err);
   assert.match(made.out, /style\.cursor/);
+  assert.match(made.out, /style\.camera/);
   const tl = JSON.parse(readFileSync(file, 'utf8')), d = tl.video.duration;
   assert.deepEqual([tl.tracks.captions.at(-1).text, tl.tracks.audio[0].src, tl.tracks.audio[0].out], ['Try it', '../audio/theme.wav', d]);
+  assert.deepEqual([tl.tracks.audio[1].src, tl.tracks.audio[1].out], ['../audio/voice.wav', 6]);
 
   // The same story in another frame: a sibling film, composed again, and this one as it was.
   const mine = ['composition/timeline.json', 'brief.md'].map((f) => readFileSync(join(ws, f), 'utf8'));

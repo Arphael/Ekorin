@@ -57,6 +57,12 @@ test('ekorin kit: the pieces of the last cut', async () => {
   assert.equal(readFileSync(join(kit, 'copy.md'), 'utf8'), readFileSync(join(ws, 'copy.md'), 'utf8'));
   assert.ok(git(ws, ['ls-files']).includes('film/v001/kit/captions.vtt'));
 
+  // What is said and not written in the subtitles.
+  const cutBrief = readFileSync(join(ws, src, 'brief.md'), 'utf8');
+  assert.doesNotMatch(good.out, /audio\.voice/);
+  put(`${src}/brief.md`, cutBrief.replace(/^( {2}voice:) \S+/m, '$1 audio/voice.mp3'));
+  assert.match((await cli('kit')).out, /audio\.voice.*subtitles/);
+
   // ekorin pack takes it along.
   assert.equal((await cli('pack')).code, 0);
   const list = execFileSync(join(process.env.SystemRoot!, 'System32', 'tar.exe'), ['-tf', join(work, 'projects', 'acme', 'acme-launch-v001.zip')], { encoding: 'utf8' });

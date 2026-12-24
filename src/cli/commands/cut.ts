@@ -14,7 +14,7 @@ import { NO_FFMPEG, ffmpegAvailable } from '../../tools.ts';
 import { formatChecks, runChecks } from '../../checks/run.ts';
 import { nextVersion } from '../../checks/checks.ts';
 import { licensedAudio } from './brief.ts';
-import { prepare, session } from './compose.ts';
+import { prepare, review, session } from './compose.ts';
 import { productScenes, usesAssets } from '../../compose/timeline.ts';
 import { sceneFile, sceneTexts } from '../../compose/scenes.ts';
 import { layerBlocker, shapeDiff, shapeFile, type ShapeFile } from '../../compose/layers.ts';
@@ -155,6 +155,7 @@ export async function cut(args: string[], io: Io): Promise<number> {
     writeHistory(ws, version);
     commit(ws, `cut ${version}`);
     io.log(`Cut ${version}: film/${version}/film.mp4 (${r.frames} frames, ${checks.keyframes.length} keyframes checked)`);
+    review(ws, t, io);
     return 0;
   });
   } finally {

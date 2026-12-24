@@ -17,6 +17,7 @@ import { safeArea, safeBox } from '../../checks/checks.ts';
 import { SCENE_ID, TEMPLATES, sceneFile, sceneFromTemplate, validateScene, type Template } from '../../compose/scenes.ts';
 import { startCompositionServer } from '../../compose/server.ts';
 import { parseBrief, reopenDecision } from '../../brief/brief.ts';
+import { missingAudio, reviewQuestions } from '../../brief/review.ts';
 import { FORMATS, formatProblem, reframe } from '../../compose/reframe.ts';
 import { isApproved } from '../../simulator/hash.ts';
 import { ARGS } from '../../checks/run.ts';
@@ -150,6 +151,7 @@ async function composeTemplate(ws: string, route: string, steps: Steps, template
   const t = built.timeline;
   io.log(`Composed ${route} with ${template}: ${width}x${height} at ${t.video.fps} fps, ${t.video.duration} s, ${story.moments.length} moments`);
   if (brief.style?.cursor === 'visible' && brief.decisions?.['style.cursor'] === 'confirmed') built.warnings.push('style.cursor: a film of pieces shows no cursor');
+  if (brief.style?.camera === 'guided-zoom' && brief.decisions?.['style.camera'] === 'confirmed') built.warnings.push('style.camera: in a film of pieces they come closer, not the camera');
   for (const w of built.warnings) io.log(`warning: ${w}`);
   return 0;
 }
@@ -160,15 +162,16 @@ function storyOptions(ws: string, template: StoryTemplate, brief: Record<string,
     if (file && !existsSync(join(ws, file))) throw new CliError(`${field}: ${file} not found in the workspace`);
     return file?.replace(/\\/g, '/') || undefined;
   };
-  const music = inside('audio.music', audio?.music), logo = inside('brand.logo', brand?.logo);
-  if (music && !licensedAudio(ws).has(music)) throw new CliError(`audio.music: ${music} has no row in audio/LICENSES.md (origin and license)`);
-  let seconds = 0;
-  if (music) {
+  const logo = inside('brand.logo', brand?.logo), sound = (field: 'music' | 'voice') => {
+    const file = inside(`audio.${field}`, audio?.[field]);
+    if (!file) return undefined;
+    if (!licensedAudio(ws).has(file)) throw new CliError(`audio.${field}: ${file} has no row in audio/LICENSES.md (origin and license)`);
     if (!ffmpegAvailable()) throw new CliError(NO_FFMPEG);
-    seconds = Number(execFileSync(FFPROBE, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', join(ws, music)], { encoding: 'utf8' }));
-    if (!(seconds > 0)) throw new CliError(`audio.music: ${music} has no sound to play`);
-  }
-  return { template, pace: style?.pace ?? undefined, duration: video?.duration_s ?? undefined, captions: style?.captions ?? undefined, colors: brand?.colors ?? undefined, logo, cta: brand?.cta ?? undefined, ...(music && { music: { file: music, seconds } }) };
+    const seconds = Number(execFileSync(FFPROBE, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', join(ws, file)], { encoding: 'utf8' }));
+    if (!(seconds > 0)) throw new CliError(`audio.${field}: ${file} has no sound to play`);
+    return { file, seconds };
+  }, music = sound('music'), voice = sound('voice');
+  return { template, pace: style?.pace ?? undefined, duration: video?.duration_s ?? undefined, captions: style?.captions ?? undefined, colors: brand?.colors ?? undefined, logo, cta: brand?.cta ?? undefined, ...(music && { music }), ...(voice && { voice }) };
 }
 
 /** Runs in the page. What a piece of the app needs to stand alone: no empty end, a background, room around its content and round corners. */
@@ -385,6 +388,14 @@ export async function session<T>(ws: string, port: number | undefined, fn: (url:
   }
 }
 
+/** After a render: the sound that is missing, and what to ask the user, as brief.md says. */
+export function review(ws: string, t: Timeline, io: Io): void {
+  const { data } = parseBrief(readFileSync(join(ws, 'brief.md'), 'utf8')), brief = data as Parameters<typeof reviewQuestions>[0];
+  for (const w of missingAudio(brief, t)) io.log(`warning: ${w}`);
+  const ask = reviewQuestions(brief, t);
+  if (ask.length) io.log(`Review with the user (review.interview in brief.md; answers go there, under "## Review"):\n- ${ask.join('\n- ')}`);
+}
+
 export async function preview(args: string[], io: Io): Promise<number> {
   const { values } = parseArgs({ args, options: { port: { type: 'string', default: '4170' } } });
   const ws = findWorkspace(io.cwd);
@@ -415,6 +426,7 @@ export async function render(args: string[], io: Io): Promise<number> {
     for (const e of r.errors) io.log(`page error: ${e}`);
     for (const f of r.failures as { kind: string; detail: string }[]) io.log(`simulator ${f.kind}: ${f.detail}`);
     io.log(`Preview: ${mp4} (${r.frames} frames at ${fps} fps, ${r.msPerFrame} ms/frame)`);
+    review(ws, t, io);
     return r.errors.length || r.failures.length ? 1 : 0;
   });
 }
